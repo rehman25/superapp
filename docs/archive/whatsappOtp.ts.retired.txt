@@ -1,0 +1,266 @@
+// ████ RETIRED 2026-10-04 — NOT IN THE BUILD, DO NOT RE-IMPORT ████████████████████████████████████
+// This is the old app-side WhatsApp OTP client (the app generated a code, POSTed it to BaaS
+// /whatsapp-token/send-otp, and compared it in memory). Moe's v7 doc forbids exactly that:
+//   "Do NOT generate OTP yourself — our API generates and sends it"
+//   "Do NOT verify OTP yourself — our API verifies it"
+// The app now calls BaaS /api/v1/signup/send-otp + /verify-otp (WhatsApp, BaaS generates + verifies)
+// and /signup/forgot-pin/* + /signup/rebind/* (SMS, Samilgo generates + verifies). Kept as a text
+// file only because it records the four /whatsapp-token/* endpoint shapes and the "success:true does
+// not mean delivered" finding. Living notes are in CLAUDE.md → "Moe's v7 instructions".
+// ██████████████████████████████████████████████████████████████████████████████████████████████████
+
+// services/whatsappOtp.ts — AppO's WhatsApp Business channel for OTP delivery.
+//
+// Spec: "AppO Pay — WhatsApp Token API for Samilgo" v1.0 (23 Sept 2026). Four endpoints on **BaaS**
+// (never the Samilgo gateway — it has no REST router and answers `APIGateway.1`):
+// UAT `baas.appopay.com` / PROD `baas.appofinancial.com`.
+//
+//   1 GET  /api/v1/whatsapp-token/status    connection alive? which number? quality?   ← we call this
+//   2 POST /api/v1/whatsapp-token/verify    token+phone, and a REAL test send if given  ← we do NOT
+//   3 GET  /api/v1/whatsapp-token/info      masked token preview, for auditing          ← we do NOT
+//   4 POST /api/v1/whatsapp-token/send-otp  { phone (E.164), otp } → WhatsApp           ← we call this
+//
+// **This is the OTP channel for all three flows — signup, forgot PIN, rebind** (user 2026-10-02),
+// switched by `ENV.OTP_VIA_WHATSAPP`. `authBackend` is the only caller.
+//
+// We run the doc's own two-step recipe (§"Integration Example"), not all four: step 1 `status`,
+// step 2 `send-otp`. The other two are deliberately never called from the app — **`verify` performs a
+// real test send when handed a phone** (`checks_performed` goes 2 → 3), so running it in a customer
+// flow delivers a second WhatsApp message, and `info` returns a masked token preview only a human
+// auditing the connection can use. Both stay here as wrappers so the doc's full surface is recorded.
+//
+// ── THERE IS NO VERIFY-OTP ENDPOINT, BY DESIGN ──────────────────────────────────────────────────
+// `send-otp` takes the code **as a parameter**, so the server never generates it and cannot check it.
+// The doc says so itself: *"Step 3 — If success=true, the customer received the code on WhatsApp.
+// Samilgo verifies the code on its side as usual."* Hence [checkCode] compares in memory and makes no
+// network call. Two consequences:
+//   • the check proves the customer can read WhatsApp on that number — it proves nothing to a server,
+//     so it must never gate a money movement;
+//   • Samilgo's own `mapp_otp_verified_table_record` stays empty, so `mobile_app_forgot_mpin` and
+//     `mobile_app_change_device_id` are expected to fail at their final step with
+//     `otp_status=='1' is False`. Already seen on device in this project. Signup is unaffected —
+//     `mobile_app_cust_register` was probed 2026-10-02 and never asks for a verified OTP.
+// The user was told both and chose this channel; when rebind/forgot-PIN fail that way it is the
+// decision surfacing, not a new bug. `ENV.OTP_VIA_WHATSAPP: false` puts all three back on the switch.
+//
+// ── THE DELIVERY TRAP — READ BEFORE DEBUGGING "the code never arrived" ──────────────────────────
+// **`success: true` does NOT mean delivered.** Verified live 2026-10-02: `send-otp` to
+// `+99900000000` (an unassigned country code) answered `200 {success:true}` with a `message_id`. It
+// only validates that `phone` and `otp` are present and hands the message to Meta.
+//
+// And per the doc's own "Important Notes", Meta then drops it unless one of these holds:
+//   • the number messaged the AppoPay business number within the last **24 hours** (the customer
+//     service window), or
+//   • an approved **AUTHENTICATION template** exists — as of the doc (23 Sept) one was "being
+//     registered, approval takes 24-48 hours". **Whether it is approved now is unconfirmed.**
+// Until that template is live, a brand-new signup customer — who by definition has never messaged
+// AppoPay — is exactly the case that does not deliver. Ask Moe to confirm template status before
+// trusting WhatsApp for signup.
+//
+// Other facts from the doc: delivery ~2 s, **free** (unlike SMS), works in every country with
+// WhatsApp, `400` = missing parameters, `502` = Meta rejected (reason in `error`). The customer sees:
+// "Your verification code is: 123456 — Do not share this code with anyone. — AppO Financial —
+// One QR Code. Global Payments."
+//
+// Why this channel at all: Samilgo's `mobile_app_send_otp` answers `CMS_Admin_Service.33 "Maximum OTP
+// trigger attempts exceeded"` for the test number and cannot deliver anything, while this endpoint
+// answered 200 in ~2 s with no rate limit.
+//
+// For Moe, still open: `send-otp` has **no authentication**, so anyone with the URL can push
+// arbitrary text from AppO's verified business number.
+
+import { baas } from '../api/baas';
+
+export interface WhatsAppStatus {
+  success?: boolean;
+  status?: string;
+  token_valid?: boolean;
+  token_owner?: string;
+  phone_number_id?: string;
+  display_phone_number?: string;
+  verified_name?: string;
+  /** GREEN | YELLOW | RED — Meta's sending-quality rating for the business number */
+  quality_rating?: string;
+  code_verification_status?: string;
+  platform_type?: string;
+  message?: string;
+}
+
+export interface WhatsAppSendResult {
+  success?: boolean;
+  message?: string;
+  to?: string;
+  message_id?: string;
+  channel?: string;
+  error?: string;
+  meta_status?: number;
+}
+
+/** 1 — is the WhatsApp connection alive? Never throws; a dead connection is just `token_valid` false. */
+export async function status(): Promise<WhatsAppStatus> {
+  try {
+    return await baas.get<WhatsAppStatus>('/api/v1/whatsapp-token/status');
+  } catch (e: any) {
+    return { success: false, token_valid: false, message: e?.message || 'WhatsApp status unavailable' };
+  }
+}
+
+/** 3 — masked token preview, for auditing. The full token never leaves the server. */
+export function info(): Promise<any> {
+  return baas.get('/api/v1/whatsapp-token/info');
+}
+
+/** 2 — full verification. `testPhone` makes it send a real message, so leave it out unless asked. */
+export function verify(testPhone?: string): Promise<any> {
+  return baas.post('/api/v1/whatsapp-token/verify', testPhone ? { test_phone: testPhone } : {});
+}
+
+/**
+ * 4 — deliver `otp` to `phone` over WhatsApp. `phone` must carry the country code with its plus
+ * (`"+923001234567"`), which is how the doc's own examples are written.
+ *
+ * Throws with the server's words on failure — the doc's own error map: **400** = missing parameters,
+ * **502** = Meta rejected the send (reason in `error`).
+ */
+export async function sendOtp(phone: string, otp: string): Promise<WhatsAppSendResult> {
+  try {
+    const r = await baas.post<WhatsAppSendResult>('/api/v1/whatsapp-token/send-otp', { phone, otp });
+    if (r?.success === false) throw new Error(r?.error || 'WhatsApp could not deliver the code.');
+    return r;
+  } catch (e: any) {
+    throw new Error(await explain(e?.message));
+  }
+}
+
+/**
+ * Turn a failed send into a message that says **which side** broke, by asking endpoint 1.
+ *
+ * This is the only use the app has for `status`, and it deliberately runs **only after a failure** —
+ * a pre-flight check on every signup would be a second round-trip on the happy path to learn
+ * something `send-otp` is about to tell us anyway. Endpoints 2 (`verify`) and 3 (`info`) are not
+ * called at all: `verify` sends a real test message when given a phone, so running it in a customer
+ * flow would deliver two WhatsApps, and `info` returns a masked token preview that only a human
+ * auditing the connection can use.
+ *
+ * Never throws — if `status` itself cannot answer, the caller keeps the original error.
+ */
+async function explain(original?: string): Promise<string> {
+  const base = original || 'WhatsApp could not deliver the code.';
+  try {
+    const st = await status();
+    if (st?.token_valid === false) {
+      return "AppO's WhatsApp connection is not available right now. Please try again later or contact support.";
+    }
+    if (st?.quality_rating && /RED/i.test(st.quality_rating)) {
+      return `${base} (AppO's WhatsApp number is rate-limited by Meta right now.)`;
+    }
+    // the connection is healthy, so the number itself is what WhatsApp would not accept
+    return `${base} Please check the number is on WhatsApp and try again.`;
+  } catch {
+    return base;
+  }
+}
+
+/* ------------------------------------------------------------------ the app's own code + check
+   Held in memory only. Persisting it would put a live OTP in AsyncStorage, where anything with
+   filesystem access could read it — and it would survive a reinstall, which an OTP must not. */
+
+interface Pending {
+  phone: string;
+  otp: string;
+  /** epoch ms */
+  expires: number;
+  tries: number;
+}
+
+let pending: Pending | null = null;
+
+/** Matches the doc's example and the app's 6-box OTP input. */
+const OTP_LEN = 6;
+/** The doc quotes ~2 s delivery; five minutes is the window the rest of the app already uses. */
+const TTL_MS = 5 * 60 * 1000;
+const MAX_TRIES = 5;
+
+function newCode(): string {
+  let s = '';
+  for (let i = 0; i < OTP_LEN; i++) s += Math.floor(Math.random() * 10);
+  // never start with 0 — some keypads and the 6-box input read it fine, but it reads as 5 digits
+  return s[0] === '0' ? `${1 + Math.floor(Math.random() * 9)}${s.slice(1)}` : s;
+}
+
+/**
+ * Generate a code, send it over WhatsApp, and remember it for [checkCode].
+ *
+ * `phone` is the **bare local number** and `cc` the dial code with its plus — they are joined here
+ * because the WhatsApp API wants one E.164 string, unlike the Samilgo gateway which wants them apart.
+ */
+export async function sendCode(phone: string, cc: string): Promise<WhatsAppSendResult> {
+  const e164 = `${cc.startsWith('+') ? cc : `+${cc}`}${phone}`.replace(/[^+\d]/g, '');
+
+  // Step 1 of the doc's own integration example: "Check the connection is alive". Cached briefly so
+  // a resend seconds later does not pay for it twice, and never fatal on its own — only a server that
+  // actually says `token_valid: false` stops the flow, because that is the one case where `send-otp`
+  // is certain to be pointless.
+  const st = await cachedStatus();
+  if (st && st.token_valid === false) {
+    throw new Error(
+      st.message || "AppO's WhatsApp connection is not available right now. Please try again later.",
+    );
+  }
+
+  // Step 2: send. The code is ours, so it is generated here and kept for [checkCode].
+  const otp = newCode();
+  const r = await sendOtp(e164, otp);
+  pending = { phone: e164, otp, expires: Date.now() + TTL_MS, tries: 0 };
+  return r;
+}
+
+/** `status` is cheap but not free; one result covers a send and the resends that follow it. */
+let statusCache: { at: number; value: WhatsAppStatus } | null = null;
+const STATUS_TTL_MS = 60 * 1000;
+
+async function cachedStatus(): Promise<WhatsAppStatus | null> {
+  if (statusCache && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.value;
+  try {
+    const value = await status();
+    statusCache = { at: Date.now(), value };
+    return value;
+  } catch {
+    // unreachable status must not block a send that might still work
+    return null;
+  }
+}
+
+/**
+ * Check a code the customer typed. Throws with a message meant for the screen.
+ *
+ * Deliberately strict: one live code at a time, five minutes, five attempts, and the code is dropped
+ * the moment it matches so it can never be replayed.
+ */
+export function checkCode(code: string, phone?: string, cc?: string): void {
+  if (!pending) throw new Error('No code has been sent. Please request a new one.');
+  // Three flows now share this one slot, so a code issued for one number must not verify another.
+  if (phone) {
+    const e164 = `${(cc || '').startsWith('+') ? cc : `+${cc || ''}`}${phone}`.replace(/[^+\d]/g, '');
+    if (e164 !== pending.phone) {
+      pending = null;
+      throw new Error('That code was sent to a different number. Please request a new one.');
+    }
+  }
+  if (Date.now() > pending.expires) {
+    pending = null;
+    throw new Error('That code has expired. Please request a new one.');
+  }
+  if (pending.tries >= MAX_TRIES) {
+    pending = null;
+    throw new Error('Too many attempts. Please request a new code.');
+  }
+  pending.tries += 1;
+  if (code.trim() !== pending.otp) throw new Error('Incorrect or expired code');
+  pending = null;
+}
+
+/** Forget any live code — on sign-out, or when a flow is abandoned. */
+export function clearCode(): void {
+  pending = null;
+}

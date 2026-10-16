@@ -1,0 +1,218 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+/**
+ * This is the configuration block to customize your React Native Android app.
+ * By default you don't need to apply any configuration, just uncomment the lines you need.
+ */
+react {
+    /* Folders */
+    //   The root of your project, i.e. where "package.json" lives. Default is '../..'
+    // root = file("../../")
+    //   The folder where the react-native NPM package is. Default is ../../node_modules/react-native
+    // reactNativeDir = file("../../node_modules/react-native")
+    //   The folder where the react-native Codegen package is. Default is ../../node_modules/@react-native/codegen
+    // codegenDir = file("../../node_modules/@react-native/codegen")
+    //   The cli.js file which is the React Native CLI entrypoint. Default is ../../node_modules/react-native/cli.js
+    // cliFile = file("../../node_modules/react-native/cli.js")
+
+    /* Variants */
+    //   The list of variants to that are debuggable. For those we're going to
+    //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
+    //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
+    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
+    //   2026-09-27: reverted to the RN default (debug is debuggable → JS comes from Metro), because
+    //   the PC-side debugger is what the client wants. The earlier `debuggableVariants = []` made the
+    //   debug APK self-contained AND bundled it with `--dev false`, which silently killed `__DEV__`,
+    //   the `[API]` logcat lines and React Native DevTools. `adb reverse` does work on this phone —
+    //   the old failure was a stale `debug_http_host` pref pointing at a port with no reverse.
+
+    /* Bundling */
+    //   A list containing the node command and its flags. Default is just 'node'.
+    // nodeExecutableAndArgs = ["node"]
+    //
+    //   The command to run when bundling. By default is 'bundle'
+    // bundleCommand = "ram-bundle"
+    //
+    //   The path to the CLI configuration file. Default is empty.
+    // bundleConfig = file(../rn-cli.config.js)
+    //
+    //   The name of the generated asset file containing your JS bundle
+    // bundleAssetName = "MyApplication.android.bundle"
+    //
+    //   The entry file for bundle generation. Default is 'index.android.js' or 'index.js'
+    // entryFile = file("../js/MyApplication.android.js")
+    //
+    //   A list of extra flags to pass to the 'bundle' commands.
+    //   See https://github.com/react-native-community/cli/blob/main/docs/commands.md#bundle
+    // extraPackagerArgs = []
+
+    /* Hermes Commands */
+    //   The hermes compiler command to run. By default it is 'hermesc'
+    // hermesCommand = "$rootDir/my-custom-hermesc/bin/hermesc"
+    //
+    //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
+    // hermesFlags = ["-O", "-output-source-map"]
+
+    /* Autolinking */
+    autolinkLibrariesWithApp()
+}
+
+/**
+ * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ */
+def enableProguardInReleaseBuilds = true
+
+/**
+ * The preferred build flavor of JavaScriptCore (JSC)
+ *
+ * For example, to use the international variant, you can use:
+ * `def jscFlavor = io.github.react-native-community:jsc-android-intl:2026004.+`
+ *
+ * The international variant includes ICU i18n library and necessary data
+ * allowing to use e.g. `Date.toLocaleString` and `String.localeCompare` that
+ * give correct results when using with locales other than en-US. Note that
+ * this variant is about 6MiB larger per architecture than default.
+ */
+def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.appopay"
+    // Windows MAX_PATH workaround: keep native object paths short (RN codegen paths are long)
+    externalNativeBuild { cmake { buildStagingDirectory "D:/cxx" } }
+    defaultConfig {
+        // 2026-09-28 (user: "package name yeh use kar com.stuffrs.superapp"). The Kotlin/Java
+        // `namespace` deliberately stays `com.appopay` — that is only the source package and the
+        // BuildConfig/R location, so nothing has to move. The launcher activity is therefore still
+        // `com.appopay.MainActivity`; adb takes the NEW id with the OLD class:
+        //   adb shell am start -n com.stuffrs.superapp/com.appopay.MainActivity
+        applicationId "com.stuffrs.superapp"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 68
+        versionName "1.10.27"
+    }
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        // Release key: android/keystore.properties (keep it + the .keystore safe — every future
+        // update must be signed with the same key or phones refuse to install it).
+        release {
+            def props = new Properties()
+            def f = rootProject.file('keystore.properties')
+            if (f.exists()) {
+                f.withInputStream { props.load(it) }
+                storeFile file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
+    // Per-ABI APKs: a phone only needs its own native libraries, which takes ~20 MB off
+    // each APK (the MLKit / VisionCamera / Hermes .so files dominate the download).
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a", "x86_64"
+            universalApk true
+        }
+    }
+
+    // The UnionPay HCE AAR still ships libbangcle_crypto_tool.so for ABIs Android dropped years ago
+    // (mips, mips64, armeabi). The per-ABI splits above ignore them, but the universal APK packages
+    // every ABI it finds — that was 2.1 MB of libraries no phone can load. Note the AAR has **no**
+    // x86_64 library, so HCE does not initialise on the x86_64 emulator (Hce.init reports why).
+    packagingOptions {
+        jniLibs {
+            excludes += ["lib/mips/**", "lib/mips64/**", "lib/armeabi/**"]
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig rootProject.file('keystore.properties').exists() ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            shrinkResources enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+// The UnionPay HCE SDK needs real Guava (see `dependencies`), while CameraX / ML Kit bring in the
+// empty `com.google.guava:listenablefuture:1.0` marker artifact. Both declare
+// com.google.common.util.concurrent.ListenableFuture, so `checkReleaseDuplicateClasses` fails until
+// the stub is dropped everywhere — an exclude inside the guava declaration is not enough, because the
+// stub arrives through the other libraries, not through Guava. Real Guava provides the class.
+configurations.configureEach {
+    exclude group: "com.google.guava", module: "listenablefuture"
+}
+
+dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+
+    // --- UnionPay HCE (tap-to-pay) -----------------------------------------------------------
+    // `libs/SDKenhancement2.08-release.aar` is the UnionPay HCE SDK (classes under com.upi.hcesdk.*,
+    // hardened by Bangcle). **2026-10-09: switched from `-pm` to `-release`.** The `-pm` build has
+    // `LogUtil.isdebug = true`, so `getSDKProperties()` reports proID 27 (wbversion_pm) and encrypts the
+    // DEK with UnionPay's TEST public key (publicKeyID 2) — production UMPS answered every
+    // `umps_token_request` with "Error (99)" (Moe's phone, 1.10.22 dialog). The approved prod sample in
+    // Moe's "HCE SDK API for NFC" doc carries proID 44 / publicKeyID 1, which only the `-release` build
+    // produces. The old app's source has `-pm` active because that source is its UAT build.
+    //
+    // The four dependencies below are NOT inside the AAR: it references ORMLite (its token/
+    // transaction database), BouncyCastle (crypto) and Guava (`com.upi.hcesdk.security.KeyCache`
+    // builds a `com.google.common.cache.CacheBuilder` in its static initialiser — without Guava the
+    // release build fails in R8 and a debug build would throw NoClassDefFoundError on the first
+    // tap). These are the exact coordinates and versions the reference app declares — do not bump
+    // them without testing a real tap, the SDK is compiled against these APIs.
+    //
+    // Guava needs the `listenablefuture` exclude just above `dependencies` — CameraX / ML Kit pull in
+    // the empty `com.google.guava:listenablefuture:1.0` marker artifact, which declares the same
+    // ListenableFuture class real Guava carries, and the two collide in `checkDuplicateClasses`.
+    implementation files("libs/SDKenhancement2.08-release.aar")
+    implementation("org.bouncycastle:bcprov-jdk15on:1.60")
+    implementation("com.j256.ormlite:ormlite-core:5.1")
+    implementation("com.j256.ormlite:ormlite-android:5.1")
+    implementation("com.google.guava:guava:26.0-android")
+    // Gson: the SDK's wire messages (com.upi.hcesdk.mpp.comm.message.*) are @SerializedName-annotated
+    // and parsed with Gson, so it is a real runtime dependency, not an optional one.
+    implementation("com.google.code.gson:gson:2.11.0")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+}
+
+// Firebase (push notifications). The Google Services plugin needs google-services.json from the
+// Firebase console; until that file is added the app builds without Firebase and push stays off.
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+}
+
+// H5 pages for AppO Social + Marketplace: the canonical sources live in <repo>/web and are copied
+// into the APK's assets on every build (WebAppScreen loads file:///android_asset/web/… while
+// ENV.WEB_MODE is 'bundled'). Moe deploys the same folder to BaaS for the 'remote' mode.
+tasks.register("copyWebPages", Copy) {
+    from("$rootDir/../web")
+    into("$projectDir/src/main/assets/web")
+}
+afterEvaluate {
+    preBuild.dependsOn("copyWebPages")
+}

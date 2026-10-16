@@ -1,0 +1,9 @@
+N: android=http://schemas.android.com/apk/res/android (line=0)
+  N: aapt=http://schemas.android.com/aapt (line=0)
+    E: objectAnimator (line=44)
+      A: http://schemas.android.com/apk/res/android:duration(0x01010198)=@0x7f0b003e
+      A: http://schemas.android.com/apk/res/android:startOffset(0x010101be)=@0x7f0b003f
+      A: http://schemas.android.com/apk/res/android:valueFrom(0x010102de)=@0x7f12032d
+      A: http://schemas.android.com/apk/res/android:valueTo(0x010102df)=@0x7f120330
+      A: http://schemas.android.com/apk/res/android:valueType(0x010102e0)=2
+      A: http://schemas.android.com/apk/res/android:propertyName(0x010102e1)="pathData" (Raw: "pathData")

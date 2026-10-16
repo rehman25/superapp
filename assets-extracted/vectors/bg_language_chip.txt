@@ -1,0 +1,9 @@
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: shape (line=2)
+      E: solid (line=3)
+        A: http://schemas.android.com/apk/res/android:color(0x010101a5)=#fffafafa
+      E: corners (line=4)
+        A: http://schemas.android.com/apk/res/android:radius(0x010101a8)=18.000000dp
+      E: stroke (line=7)
+        A: http://schemas.android.com/apk/res/android:width(0x01010159)=1.000000dp
+        A: http://schemas.android.com/apk/res/android:color(0x010101a5)=#ffe8e8e8

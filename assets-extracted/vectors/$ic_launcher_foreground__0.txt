@@ -1,0 +1,15 @@
+N: android=http://schemas.android.com/apk/res/android (line=0)
+  N: aapt=http://schemas.android.com/aapt (line=0)
+    E: gradient (line=14)
+      A: http://schemas.android.com/apk/res/android:angle(0x010101a0)=0.000000e+00
+      A: http://schemas.android.com/apk/res/android:type(0x010101a1)=0
+      A: http://schemas.android.com/apk/res/android:startX(0x01010510)=42.9492
+      A: http://schemas.android.com/apk/res/android:startY(0x01010511)=49.5979
+      A: http://schemas.android.com/apk/res/android:endX(0x01010512)=85.8476
+      A: http://schemas.android.com/apk/res/android:endY(0x01010513)=92.4963
+        E: item (line=17)
+          A: http://schemas.android.com/apk/res/android:color(0x010101a5)=#44000000
+          A: http://schemas.android.com/apk/res/android:offset(0x01010514)=0.000000e+00
+        E: item (line=20)
+          A: http://schemas.android.com/apk/res/android:color(0x010101a5)=#00000000
+          A: http://schemas.android.com/apk/res/android:offset(0x01010514)=1

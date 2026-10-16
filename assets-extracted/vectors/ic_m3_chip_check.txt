@@ -1,0 +1,11 @@
+N: android=http://schemas.android.com/apk/res/android (line=24)
+  E: vector (line=24)
+    A: http://schemas.android.com/apk/res/android:height(0x01010155)=24.000000dp
+    A: http://schemas.android.com/apk/res/android:width(0x01010159)=24.000000dp
+    A: http://schemas.android.com/apk/res/android:viewportWidth(0x01010402)=24
+    A: http://schemas.android.com/apk/res/android:viewportHeight(0x01010403)=24
+      E: path (line=29)
+        A: http://schemas.android.com/apk/res/android:fillColor(0x01010404)=@0x7f0600b2
+        A: http://schemas.android.com/apk/res/android:pathData(0x01010405)="M9.189,15.939l-3.127,-3.128l-1.061,1.061l4.189,4.189l9,-9l-1.061,-1.061z" (Raw: "M9.189,15.939l-3.127,-3.128l-1.061,1.061l4.189,4.189l9,-9l-1.061,-1.061z")
+        A: http://schemas.android.com/apk/res/android:strokeColor(0x01010406)=#00000000
+        A: http://schemas.android.com/apk/res/android:strokeWidth(0x01010407)=1

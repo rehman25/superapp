@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  UnionPay HCE: which card applications (AIDs) this app answers for when it is tapped on a POS.
+  Copied from the client's own Kotlin app (app/src/main/res/xml/apduservice.xml) — these are the
+  AIDs the UnionPay HCE SDK is provisioned against, so they must not be changed:
+
+    325041592E5359532E4444463031  = "2PAY.SYS.DDF01", the contactless PPSE directory every
+                                     terminal selects first to discover the card
+    A000000333010101 / …102 / …103 = UnionPay debit / credit / quasi-credit
+
+  `requireDeviceUnlock="false"` lets the tap work on the lock screen; the cardholder check (CDCVM)
+  is done by the app instead and passed into the SDK — see hce/ApduService.kt.
+-->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/app_name"
+    android:requireDeviceUnlock="false"
+    android:apduServiceBanner="@mipmap/ic_launcher">
+
+    <aid-group
+        android:category="payment"
+        android:description="@string/app_name">
+        <aid-filter android:name="325041592E5359532E4444463031" />
+        <aid-filter android:name="A000000333010101" />
+        <aid-filter android:name="A000000333010102" />
+        <aid-filter android:name="A000000333010103" />
+    </aid-group>
+</host-apdu-service>

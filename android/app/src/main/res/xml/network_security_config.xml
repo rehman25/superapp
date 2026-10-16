@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two jobs.
+
+     1. TRUST ANCHOR. baas.appofinancial.com chains to "SSL.com TLS RSA Root CA 2022", which Android
+        only ships from 14 (mainline CA store). Older phones fail every HTTPS call to it with
+        "Network Error" unless the app trusts that public root itself. System roots stay trusted;
+        this only ADDS one well-known root.
+
+     2. LOOPBACK CLEARTEXT. `cleartextTrafficPermitted="false"` in base-config blocks *all* plain
+        HTTP for the app — including `http://localhost:8081`, which is how React Native reaches the
+        Metro dev server over `adb reverse`. That is what broke Metro and React Native DevTools on
+        2026-09-27 (the phone's own Chrome could still open localhost:8081, which made it look like a
+        tunnel problem). The domain-config below re-allows cleartext for loopback only, so the dev
+        server and any `adb reverse`d tool work while every real host still has to be HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sslcom_tls_rsa_root_2022" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- loopback only: the Metro dev server / adb reverse. Never a public host. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sslcom_tls_rsa_root_2022" />
+        </trust-anchors>
+    </domain-config>
+
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

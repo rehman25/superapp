@@ -1,0 +1,14 @@
+N: android=http://schemas.android.com/apk/res/android (line=22)
+  E: vector (line=22)
+    A: http://schemas.android.com/apk/res/android:tint(0x01010121)=?0x7f04015c
+    A: http://schemas.android.com/apk/res/android:height(0x01010155)=22.000000dp
+    A: http://schemas.android.com/apk/res/android:width(0x01010159)=22.000000dp
+    A: http://schemas.android.com/apk/res/android:viewportWidth(0x01010402)=960
+    A: http://schemas.android.com/apk/res/android:viewportHeight(0x01010403)=960
+      E: group (line=26)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="rotationGroup" (Raw: "rotationGroup")
+        A: http://schemas.android.com/apk/res/android:pivotX(0x010101b5)=480
+        A: http://schemas.android.com/apk/res/android:pivotY(0x010101b6)=480
+          E: path (line=29)
+            A: http://schemas.android.com/apk/res/android:fillColor(0x01010404)=@0x0106000b
+            A: http://schemas.android.com/apk/res/android:pathData(0x01010405)="M296,615L240,559L480,319L720,559L664,615L480,431L296,615Z" (Raw: "M296,615L240,559L480,319L720,559L664,615L480,431L296,615Z")

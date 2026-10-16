@@ -1,0 +1,7 @@
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: shape (line=2)
+      E: gradient (line=8)
+        A: http://schemas.android.com/apk/res/android:startColor(0x0101019d)=#ff4f8fef
+        A: http://schemas.android.com/apk/res/android:endColor(0x0101019e)=#ff0062ff
+        A: http://schemas.android.com/apk/res/android:angle(0x010101a0)=270
+        A: http://schemas.android.com/apk/res/android:type(0x010101a1)=0

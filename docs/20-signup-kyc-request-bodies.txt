@@ -1,0 +1,197 @@
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_cust_validation
+==============================================================================
+{
+  "req_header_info": {
+    "api_version": "1.1",
+    "title": "sem_mapp",
+    "device_addr": "10.0.2.16",
+    "request_id": "5278309395194468",
+    "org_date": "03102026",
+    "org_time": "002710",
+    "echo_message": "test_message",
+    "check_sum": "c2aec8ac4f5bf56cf97cd22c92c9b9818c169a2e49015b3d9a9c1a46b0624f3aaf0882f4fa9a919eda2c623a024f21325b51e5cf26bc6b3de6a0220448747344"
+  },
+  "digest_info": "NA",
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_cust_validation",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "mobile_num": "3002522885"
+  }
+}
+
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_send_otp
+==============================================================================
+{
+  "req_header_info": {
+    "api_version": "1.1",
+    "title": "sem_mapp",
+    "device_addr": "10.0.2.16",
+    "request_id": "5246081701150012",
+    "org_date": "03102026",
+    "org_time": "002710",
+    "echo_message": "test_message",
+    "check_sum": "ec9c733330eaf186c77ea823b2b500dd3b2584b978421189a2e9a6749c8d9aea7216cf8203ef2b8c2a39bd17f2b7b965da4e1798bac900e2250fd18ca5897a29"
+  },
+  "digest_info": "NA",
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_send_otp",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "phn_no_cc": "+92",
+    "mobile_num": "3002522885",
+    "entity_type": "@CUSTOMER"
+  }
+}
+
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_verify_otp
+==============================================================================
+{
+  "req_header_info": {
+    "api_version": "1.1",
+    "title": "sem_mapp",
+    "device_addr": "10.0.2.16",
+    "request_id": "5237632633777500",
+    "org_date": "03102026",
+    "org_time": "002710",
+    "echo_message": "test_message",
+    "check_sum": "4b1ce481aa0c016618178c30900009e0bd01795badb43bfc15e2c8b6535c4f48ab5ebe9cbb4aa8008a618122f6e6b63d3c36c17977b760ec313158ce343e578e"
+  },
+  "digest_info": "NA",
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_verify_otp",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "phn_no_cc": "+92",
+    "mobile_num": "3002522885",
+    "otp": "880345"
+  }
+}
+
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_get_didit_session
+==============================================================================
+{
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_get_didit_session",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "callback_method": "both"
+  },
+  "digest_info": "2b3deed73855d264a7e1ce6ef7e7e6c8f959e54ea96f7d1ebee9850ac6f62bc9d62af78555320e92e417b1077ccc33b7febbdd0a235019671f1cf5e72d62c9b7"
+}
+
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_get_didit_verification_status
+==============================================================================
+{
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_get_didit_verification_status",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "session_id": "f27ed1ff-9a21-4c3e-8d77-0b2c5e41a9f3"
+  },
+  "digest_info": "5a70d7ff087cc3c6778cc6b73ff90ef16b86e1d92ee91fecd4c34bece1c1d642127279aef3cf33f3568b74343575943029047770f8d6b2abe5c765e3eaeea51e"
+}
+
+==============================================================================
+POST https://api.appopay.com/superapp/mobile_app_cust_register
+==============================================================================
+{
+  "req_header_info": {
+    "api_version": "1.1",
+    "title": "sem_mapp",
+    "device_addr": "10.0.2.16",
+    "request_id": "5250979753364158",
+    "org_date": "03102026",
+    "org_time": "002710",
+    "echo_message": "test_message",
+    "check_sum": "f34507f57f65252f537bd85cb3536c1dee6e4b0e9c0aae1439eb7f69f5b99d68f459730394362408af904fcf9e0dac00e35a7cf1395994007ba9be507709372e"
+  },
+  "digest_info": "NA",
+  "device_info": {
+    "name": "NA",
+    "manufacturer": "samsung",
+    "model": "SM-A042F",
+    "version": "14",
+    "os": "Android"
+  },
+  "request_key": {
+    "request_type": "mobile_app_cust_register",
+    "request_id": "NA"
+  },
+  "request_data": {
+    "inst_id": "AP",
+    "cust_name": "Abdur Rehman",
+    "phn_no_cc": "+92",
+    "origin_country": "Pakistan",
+    "is_pep": false,
+    "identity_type": "Identity Card",
+    "mobile": "3002522885",
+    "email": "abdurrehman@gmail.com",
+    "address": "House 12, Street 4, Gulberg, Lahore",
+    "dob": "01011990",
+    "national_id": "3520212345678",
+    "gender": "M",
+    "marital_status": "S",
+    "country": "PK",
+    "device_no": "62c7194-f577-33b5-b3d1-dc51c0f02a62",
+    "mpin": "123456",
+    "confirm_mpin": "123456",
+    "name_on_card": "Abdur Rehman",
+    "didit_session_info": {
+      "session_id": "f27ed1ff-9a21-4c3e-8d77-0b2c5e41a9f3",
+      "session_number": 3629,
+      "workflow_id": "0af30d1a-7b44-4e19-9c88-15d3e8f2a601"
+    }
+  }
+}
+

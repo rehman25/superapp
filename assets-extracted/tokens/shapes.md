@@ -1,0 +1,65 @@
+# Shape / background drawables (recreate in RN with View styles)
+
+- **bg_action_card**: radius=22.000000dp solid=none stroke=none
+- **bg_activate_button**: radius=12.000000dp solid=#ff2f6bff stroke=none
+- **bg_agree_button**: radius=22.000000dp solid=#ff0a63f6 stroke=none
+- **bg_card_header**: radius=10.000000dp solid=#ffeef4ff stroke=#ffcfe0ff (1.000000dp)
+- **bg_chip_unselected**: radius=30.000000dp solid=none stroke=#ffdddddd (1.000000dp)
+- **bg_circle_light**: radius=none solid=#ffe6eef9 stroke=none
+- **bg_circle_light_gray**: radius=none solid=#fff3f3f3 stroke=none
+- **bg_circle_profile**: radius=none solid=#ffdce6f2 stroke=none
+- **bg_circle_soft**: radius=none solid=#33ffffff stroke=none
+- **bg_circle_white**: radius=none solid=#ffeff2f8 stroke=none
+- **bg_continue_button**: radius=25.000000dp solid=#ff0868f7 stroke=none
+- **bg_country_selector**: radius=35.000000dp solid=none stroke=#ffffffff (2.000000dp)
+- **bg_country_selector_small**: radius=18.000000dp solid=none stroke=#ffffffff (1.000000dp)
+- **bg_create_account_dialog**: radius=9.000000dp solid=#ffffffff stroke=none
+- **bg_edit_rounded**: radius=10.000000dp solid=none stroke=#ffdcdcdc (1.000000dp)
+- **bg_edittext**: radius=8.000000dp solid=#ffffffff stroke=#ffe1e5ec (1.000000dp)
+- **bg_failed**: radius=16.000000dp solid=#fff44336 stroke=none
+- **bg_home_header**: radius=none solid=none stroke=none
+- **bg_language_chip**: radius=18.000000dp solid=#fffafafa stroke=#ffe8e8e8 (1.000000dp)
+- **bg_loading_dialog**: radius=14.000000dp solid=none stroke=none
+- **bg_mpin_box**: radius=6.000000dp solid=#ffebf3fd stroke=#ffcccccc (1.000000dp)
+- **bg_onboarding_bottom_card**: radius=none solid=none stroke=none
+- **bg_otp_box_active**: radius=10.000000dp solid=#ffffffff stroke=#ff0a63f6 (1.500000dp)
+- **bg_otp_box_filled**: radius=10.000000dp solid=#ffffffff stroke=#ff0a63f6 (1.500000dp)
+- **bg_otp_box_inactive**: radius=10.000000dp solid=#ffffffff stroke=#ffd9d9d9 (1.000000dp)
+- **bg_pay_now**: radius=20.000000dp solid=#ff4a7dff stroke=none
+- **bg_quick_menu_item**: radius=11.000000dp solid=#ff438cfb stroke=none
+- **bg_receiver_normal**: radius=12.000000dp solid=#fff5f7fa stroke=none
+- **bg_receiver_selected**: radius=12.000000dp solid=#fff5f7fa stroke=#ff165dff (1.500000dp)
+- **bg_scan_circle**: radius=40.000000dp solid=none stroke=none
+- **bg_scan_mini_program**: radius=25.000000dp solid=#ff0868f7 stroke=none
+- **bg_search_icon_circle**: radius=17.000000dp solid=#ffbfd7ff stroke=none
+- **bg_search_normal**: radius=10.000000dp solid=#ffeaf2ff stroke=none
+- **bg_search_selected**: radius=10.000000dp solid=#ffffffff stroke=#ff3d7dff (1.000000dp)
+- **bg_selected_item**: radius=10.000000dp solid=#ffeaf2ff stroke=none
+- **bg_send_code_dialog**: radius=16.000000dp solid=#fff2f2f2 stroke=none
+- **bg_skip**: radius=20.000000dp solid=#33ffffff stroke=#66ffffff (1.000000dp)
+- **bg_success**: radius=16.000000dp solid=#ff4caf50 stroke=none
+- **bg_transaction_circle**: radius=none solid=#ffffffff stroke=#ff222222 (1.000000dp)
+- **bg_transaction_item**: radius=12.000000dp solid=#ffffffff stroke=#ffe5e7eb (1.000000dp)
+- **bg_white_card**: radius=20.000000dp solid=none stroke=none
+- **circle_border**: radius=none solid=none stroke=#ff2979ff (4.000000dp)
+- **circle_selected**: radius=none solid=none stroke=none
+- **circle_shape**: radius=none solid=#ffe0e0e0 stroke=none
+- **circle_unselected**: radius=none solid=none stroke=none
+- **dashed_line**: radius=none solid=none stroke=none (2.000000dp)
+- **dialog_background**: radius=16.000000dp solid=none stroke=none
+- **edit_text_rounded**: radius=none solid=none stroke=none (1.000000dp)
+- **edit_text_rounded4**: radius=12.000000dp solid=none stroke=#ffdadada (1.000000dp)
+- **fastscroll__default_bubble**: radius=none solid=none stroke=none
+- **fastscroll__default_handle**: radius=none solid=none stroke=none
+- **language_item_bg**: radius=12.000000dp solid=#ffffffff stroke=#ffdddddd (1.000000dp)
+- **pin_circle_background**: radius=none solid=#ffcee8ff stroke=none
+- **pv_invisible_image**: radius=none solid=none stroke=none
+- **rounded_bg_payment**: radius=16.000000dp solid=#fff7f8fa stroke=none
+- **rsb_default_thumb**: radius=none solid=none stroke=none (1.000000dp)
+- **search_box_bg**: radius=12.000000dp solid=#fff5f5f5 stroke=none
+- **seekbar_thumb**: radius=none solid=none stroke=none
+- **step_circle_unselected**: radius=none solid=#ffe0e0e0 stroke=none
+- **tip_unselected**: radius=8.000000dp solid=#ffaacbff stroke=#38bbbbbb (2.000000dp)
+- **toast_background**: radius=8.000000dp solid=#cc000000 stroke=none
+- **view_normal_blue**: radius=24.000000dp solid=none stroke=none
+- **view_normal_blue2**: radius=20.000000dp solid=none stroke=none (2.000000dp)

@@ -1,0 +1,9 @@
+N: android=http://schemas.android.com/apk/res/android (line=0)
+  N: aapt=http://schemas.android.com/aapt (line=0)
+    E: objectAnimator (line=41)
+      A: http://schemas.android.com/apk/res/android:interpolator(0x01010141)=?0x7f04045f
+      A: http://schemas.android.com/apk/res/android:duration(0x01010198)=@0x7f0b001b
+      A: http://schemas.android.com/apk/res/android:valueFrom(0x010102de)=0.6
+      A: http://schemas.android.com/apk/res/android:valueTo(0x010102df)=1
+      A: http://schemas.android.com/apk/res/android:valueType(0x010102e0)=0
+      A: http://schemas.android.com/apk/res/android:propertyName(0x010102e1)="scaleY" (Raw: "scaleY")
