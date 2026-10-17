@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0A1E5A">
+<title>AppO Gift Card</title>
+<!--
+  AppO gift card page, served at /giftcard/:cardId.
+
+  Where the data comes from (first one that answers wins):
+    1. window.GIFT_CARD, if the server injects it into this HTML before sending it
+    2. GET /api/v1/giftcard/public/:cardId (public, read-only; proposed, needs to exist on BaaS)
+    3. ?demo=1 shows sample data, for design review only
+  Otherwise the page says the card could not be loaded. It never shows invented numbers.
+
+  Expected fields (all optional except card_id):
+    card_id, card_number, amount, balance, currency, status, expires_at,
+    from_name, recipient_name, occasion, message,
+    brand_name, brand_tagline, brand_logo_url, design_image_url,
+    redeem_url, redeem_label
+-->
+<style>
+:root{
+  --primary:#2563EB; --primary-hover:#1E40AF; --navy:#0A1E5A;
+  --text:#1F2937; --muted:#6B7280; --bg:#F0F2F5; --card:#FFFFFF;
+  --success:#059669; --border:#E5E7EB; --gold:#D4A84B; --gold-dark:#A87A22;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{background:var(--bg)}
+body{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--text);
+  min-height:100vh;display:flex;justify-content:center;padding:16px 16px 28px;-webkit-font-smoothing:antialiased}
+.wrap{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0}
+.top img{height:30px}
+.pill{font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;background:#E7F6EF;color:var(--success)}
+.pill.off{background:#FDECEC;color:#C0392B}
+.pill.used{background:#EEF0F4;color:var(--muted)}
+
+/* card art (used when the server sends no design image) */
+.art{position:relative;width:100%;aspect-ratio:1.6/1;border-radius:20px;overflow:hidden;
+  background:radial-gradient(120% 140% at 85% 10%,#1B3A8A 0%,#0F2563 45%,#081640 100%);
+  box-shadow:0 14px 34px rgba(10,30,90,.28)}
+.art img.design{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.art .ribbon-v{position:absolute;top:0;bottom:0;left:22%;width:7%;
+  background:linear-gradient(90deg,var(--gold-dark),#F3D58A 45%,var(--gold) 60%,var(--gold-dark))}
+.art .ribbon-h{position:absolute;left:0;right:0;top:56%;height:4.5%;
+  background:linear-gradient(180deg,var(--gold-dark),#F3D58A 45%,var(--gold) 60%,var(--gold-dark))}
+.art svg.bow{position:absolute;left:8.5%;top:39%;width:34%}
+.art .brand{position:absolute;right:7%;top:15%;text-align:right;color:#fff}
+.art .brand b{display:block;font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:clamp(20px,6.6vw,27px);letter-spacing:.14em}
+.art .brand span{display:block;color:#E9C46A;font-size:clamp(10px,3.2vw,13px);letter-spacing:.32em;margin-top:4px}
+.art .amt{position:absolute;right:7%;bottom:10%;color:#fff;font-weight:800;font-size:clamp(34px,11vw,46px);
+  text-shadow:0 2px 10px rgba(0,0,0,.3)}
+
+.box{background:var(--card);border-radius:18px;padding:18px;box-shadow:0 2px 10px rgba(16,24,40,.06)}
+.greet{display:flex;gap:14px;align-items:flex-start}
+.greet .ic{flex:none;width:46px;height:46px;border-radius:14px;background:#FFF6E3;display:flex;align-items:center;justify-content:center}
+.greet h1{font-size:19px;line-height:1.3;color:var(--navy)}
+.greet p{margin-top:4px;font-size:15px;line-height:1.45;color:#374151}
+.greet .from{margin-top:8px;font-size:13px;color:var(--muted)}
+
+.redeem{display:flex;gap:16px;align-items:stretch}
+.codes{flex:none;width:46%;display:flex;flex-direction:column;align-items:center;gap:8px}
+.codes .qr{width:100%;aspect-ratio:1;border:1px solid var(--border);border-radius:12px;padding:6px;background:#fff}
+.codes .qr img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.codes svg{width:100%;height:46px}
+.codes small{font-size:11px;color:var(--text);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.facts{flex:1;border-left:1px solid var(--border);padding-left:16px;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.facts label{display:block;font-size:12.5px;color:var(--muted)}
+.facts .num{font-size:14.5px;font-weight:600;margin-top:3px;letter-spacing:.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.facts .bal{font-size:30px;font-weight:800;color:var(--success);margin-top:2px}
+.facts .exp{font-size:13px;font-weight:600;margin-top:3px}
+.hint{text-align:center;font-size:12.5px;color:var(--muted);margin-top:12px}
+
+.btn{display:flex;align-items:center;gap:12px;width:100%;padding:15px 18px;border-radius:16px;text-decoration:none;
+  background:var(--primary);color:#fff;font-size:15.5px;font-weight:600}
+.btn:hover{background:var(--primary-hover)}
+.btn span{flex:1}
+.foot{text-align:center;padding-top:6px}
+.foot b{display:block;font-family:Georgia,serif;font-weight:400;letter-spacing:.24em;color:var(--navy);font-size:15px}
+.foot small{display:block;margin-top:5px;font-size:10.5px;letter-spacing:.16em;color:var(--muted)}
+.foot .powered{margin-top:14px;font-size:11px;color:#9CA3AF;letter-spacing:0}
+
+.state{padding:40px 22px;text-align:center}
+.state h2{font-size:18px;color:var(--navy)}
+.state p{margin-top:8px;color:var(--muted);font-size:14px;line-height:1.5}
+.skel{background:linear-gradient(90deg,#E9ECF1 25%,#F4F6F9 50%,#E9ECF1 75%);background-size:200% 100%;animation:sh 1.2s infinite;border-radius:20px}
+@keyframes sh{to{background-position:-200% 0}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <img src="/assets/appo_logo.png" alt="AppO Financial" onerror="this.style.visibility='hidden'">
+    <span class="pill" id="status" hidden></span>
+  </div>
+
+  <div id="loading">
+    <div class="skel" style="aspect-ratio:1.6/1"></div>
+    <div class="skel" style="height:96px;margin-top:14px;border-radius:18px"></div>
+    <div class="skel" style="height:200px;margin-top:14px;border-radius:18px"></div>
+  </div>
+
+  <div class="box state" id="error" hidden>
+    <h2>We couldn't open this gift card</h2>
+    <p id="errorText">Please check the link you received, or try again in a moment.</p>
+  </div>
+
+  <section id="content" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="art" id="art">
+      <div class="ribbon-v"></div><div class="ribbon-h"></div>
+      <svg class="bow" viewBox="0 0 200 130" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#F6DE9A"/><stop offset=".5" stop-color="#D4A84B"/><stop offset="1" stop-color="#9C6E1C"/>
+          </linearGradient>
+        </defs>
+        <path d="M100 62 C70 20 18 14 22 48 C26 78 70 74 100 62Z" fill="url(#g)"/>
+        <path d="M100 62 C130 20 182 14 178 48 C174 78 130 74 100 62Z" fill="url(#g)"/>
+        <path d="M100 62 C76 48 44 40 40 50 C52 54 74 58 100 62Z" fill="#8A5E14" opacity=".45"/>
+        <path d="M100 62 C124 48 156 40 160 50 C148 54 126 58 100 62Z" fill="#8A5E14" opacity=".45"/>
+        <path d="M96 66 L62 128 L80 122 L88 134 L104 70Z" fill="url(#g)"/>
+        <path d="M104 66 L138 128 L120 122 L112 134 L96 70Z" fill="url(#g)"/>
+        <ellipse cx="100" cy="63" rx="15" ry="13" fill="url(#g)" stroke="#9C6E1C" stroke-width="1.5"/>
+      </svg>
+      <div class="brand"><b id="brandName">APPO</b><span>GIFT CARD</span></div>
+      <div class="amt" id="amount"></div>
+    </div>
+
+    <div class="box greet" id="greetBox">
+      <div class="ic" id="occIcon"></div>
+      <div>
+        <h1 id="greeting"></h1>
+        <p id="message"></p>
+        <div class="from" id="from"></div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="redeem">
+        <div class="codes">
+          <div class="qr"><img id="qr" alt="Gift card QR code"></div>
+          <svg id="barcode" preserveAspectRatio="none" aria-label="Gift card barcode"></svg>
+          <small id="barText"></small>
+        </div>
+        <div class="facts">
+          <div><label>Card Number</label><div class="num" id="cardNumber"></div></div>
+          <div><label>Current Balance</label><div class="bal" id="balance"></div></div>
+          <div id="expWrap"><label>Valid until</label><div class="exp" id="expires"></div></div>
+        </div>
+      </div>
+      <div class="hint">Show this QR code or barcode to the cashier to pay.</div>
+    </div>
+
+    <a class="btn" id="redeem" href="/marketplace">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+      <span id="redeemLabel">Shop with your gift card</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+    </a>
+
+    <div class="foot">
+      <b id="footBrand"></b>
+      <small id="footTag"></small>
+      <div class="powered">Powered by AppO Financial · Bank. Pay. QR. Grow.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  // Opened as a local file (design review): point the calls at UAT and use the local logo.
+  var HOST = location.protocol === 'file:' ? 'https://baas.appopay.com' : '';
+  var API = HOST + '/api/v1/giftcard/public/';
+  var QR = HOST + '/api/v1/giftcard/qr/';
+  var $ = function (id) { return document.getElementById(id); };
+  if (HOST) document.querySelector('.top img').src = '../brand/appo_logo.png';
+  var params = new URLSearchParams(location.search);
+  var cardId = decodeURIComponent((location.pathname.split('/').filter(Boolean).pop() || '')).trim();
+  if (cardId === 'giftcard' || /\.html?$/.test(cardId)) cardId = params.get('id') || '';
+
+  var DEMO = {
+    card_id: cardId || 'GC-DEMO-0001', card_number: '6233050012345678', amount: 50, balance: 50, currency: 'USD',
+    status: 'active', expires_at: '2027-10-18', from_name: 'Ahmed', recipient_name: 'Sarah', occasion: 'Happy Birthday',
+    message: 'Wishing you a wonderful birthday and a joyful celebration!', brand_name: 'AppO', brand_tagline: 'BANK  |  PAY  |  QR  |  GROW',
+    redeem_label: 'Shop with your gift card', redeem_url: '/marketplace'
+  };
+
+  var ICONS = {
+    birthday: '<path d="M4 20h16M5 20v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 15c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 5 0M8 12V9M12 12V9M16 12V9M8 6.5c.6-.7.6-1.5 0-2.5M12 6.5c.6-.7.6-1.5 0-2.5M16 6.5c.6-.7.6-1.5 0-2.5"/>',
+    love: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10C19.5 15.4 12 20 12 20z"/>',
+    thanks: '<path d="M7 11v9H4v-9h3zM7 11l4-7c1.4 0 2.3 1 2 2.5L12.5 10H18a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/>',
+    congrats: '<path d="M4 20l5-14 9 9-14 5zM14 4l1-2M18 8l2-1M16 6l3-3M9 6l9 9"/>',
+    gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.2C7 7 9 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 15 7 12 7z"/>'
+  };
+  function occasionIcon(o) {
+    o = (o || '').toLowerCase();
+    var k = /birth/.test(o) ? 'birthday' : /(love|valent|anniv|wedding)/.test(o) ? 'love'
+      : /thank/.test(o) ? 'thanks' : /(congrat|graduat|promot|well done)/.test(o) ? 'congrats' : 'gift';
+    return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#B7862A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICONS[k] + '</svg>';
+  }
+
+  function money(v, cur) {
+    var n = Number(v);
+    if (v === null || v === undefined || v === '' || isNaN(n)) return '';
+    try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur || 'USD', minimumFractionDigits: n % 1 ? 2 : 0 }).format(n); }
+    catch (e) { return '$' + n.toFixed(n % 1 ? 2 : 0); }
+  }
+  function groups(s) { return String(s || '').replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 '); }
+  function fmtDate(s) {
+    if (!s) return '';
+    var d = new Date(s); if (isNaN(d)) return String(s);
+    return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  /* Code 128 (set C for even digit strings, set B otherwise) */
+  var P = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+  function code128(text) {
+    var codes, s = String(text);
+    if (/^\d+$/.test(s) && s.length % 2 === 0) {
+      codes = [105]; for (var i = 0; i < s.length; i += 2) codes.push(+s.substr(i, 2));
+    } else {
+      codes = [104]; for (var j = 0; j < s.length; j++) { var c = s.charCodeAt(j) - 32; if (c < 0 || c > 94) return null; codes.push(c); }
+    }
+    var sum = codes[0]; for (var k = 1; k < codes.length; k++) sum += codes[k] * k;
+    codes.push(sum % 103); codes.push(106);
+    return codes.map(function (c) { return P[c]; }).join('');
+  }
+  function drawBarcode(svg, text) {
+    var w = code128(text); if (!w) return false;
+    var x = 10, bars = '';
+    for (var i = 0; i < w.length; i++) { var n = +w[i]; if (i % 2 === 0) bars += '<rect x="' + x + '" y="0" width="' + n + '" height="60"/>'; x += n; }
+    svg.setAttribute('viewBox', '0 0 ' + (x + 10) + ' 60');
+    svg.innerHTML = '<g fill="#111827">' + bars + '</g>';
+    return true;
+  }
+
+  function fail(msg) {
+    $('loading').hidden = true; $('error').hidden = false;
+    if (msg) $('errorText').textContent = msg;
+  }
+
+  function render(c) {
+    var cur = c.currency || 'USD';
+    var brand = c.brand_name || 'AppO';
+    document.title = brand + ' Gift Card';
+
+    if (c.design_image_url) {
+      $('art').innerHTML = '<img class="design" alt="' + brand + ' gift card">';
+      $('art').querySelector('img').src = c.design_image_url;
+    } else {
+      $('brandName').textContent = brand.toUpperCase();
+      $('amount').textContent = money(c.amount, cur);
+    }
+
+    var st = String(c.status || '').toLowerCase();
+    if (st) {
+      var pill = $('status'); pill.hidden = false;
+      pill.textContent = st === 'active' ? 'Active' : st.charAt(0).toUpperCase() + st.slice(1);
+      if (/(expired|blocked|cancel|void)/.test(st)) pill.className = 'pill off';
+      else if (/(used|redeemed)/.test(st)) pill.className = 'pill used';
+    }
+
+    var occasion = (c.occasion || '').trim(), name = (c.recipient_name || '').trim();
+    var greeting = occasion ? occasion + (name ? ', ' + name : '') + '!' : (name ? 'A gift for you, ' + name + '!' : 'A gift for you!');
+    $('greeting').textContent = greeting;
+    $('message').textContent = c.message || '';
+    $('message').hidden = !c.message;
+    $('from').textContent = c.from_name ? 'From ' + c.from_name : '';
+    $('occIcon').innerHTML = occasionIcon(occasion);
+
+    var number = c.card_number || c.card_id;
+    $('cardNumber').textContent = groups(number);
+    $('barText').textContent = groups(number);
+    if (!drawBarcode($('barcode'), String(number).replace(/\s+/g, ''))) $('barcode').hidden = true;
+    $('qr').src = QR + encodeURIComponent(c.card_id);
+
+    var bal = c.balance !== undefined && c.balance !== null ? c.balance : c.amount;
+    $('balance').textContent = money(bal, cur);
+    if (c.expires_at) $('expires').textContent = fmtDate(c.expires_at); else $('expWrap').hidden = true;
+
+    if (c.redeem_url) $('redeem').href = c.redeem_url;
+    $('redeemLabel').textContent = c.redeem_label || (c.brand_name ? 'Redeem at ' + c.brand_name + ' locations' : 'Shop with your gift card');
+    if (/(expired|blocked|cancel|void|used|redeemed)/.test(st)) $('redeem').hidden = true;
+
+    $('footBrand').textContent = brand.toUpperCase();
+    $('footTag').textContent = c.brand_tagline || '';
+
+    $('loading').hidden = true; $('content').hidden = false;
+  }
+
+  if (window.GIFT_CARD && window.GIFT_CARD.card_id) { render(window.GIFT_CARD); return; }
+  if (params.get('demo') === '1') { render(DEMO); return; }
+  if (!cardId) { fail('This link has no gift card number.'); return; }
+
+  fetch(API + encodeURIComponent(cardId), { headers: { Accept: 'application/json' } })
+    .then(function (r) {
+      if (r.status === 404) throw new Error('This gift card was not found. Please check the link you received.');
+      if (!r.ok) throw new Error('');
+      return r.json();
+    })
+    .then(function (d) {
+      var c = (d && (d.data || d.gift_card || d.card)) || d;
+      if (!c || !c.card_id) throw new Error('');
+      render(c);
+    })
+    .catch(function (e) { fail(e && e.message ? e.message : ''); });
+})();
+</script>
+</body>
+</html>
