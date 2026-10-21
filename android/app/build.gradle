@@ -94,8 +94,8 @@ android {
         applicationId "com.stuffrs.superapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 68
-        versionName "1.10.27"
+        versionCode 69
+        versionName "1.10.28"
     }
     signingConfigs {
         debug {

@@ -70,18 +70,29 @@ const WALLET_ACTIONS: { key: string; label: string; icon: IconName; bg: string; 
   { key: 'more', label: 'More', icon: 'dotsFill', bg: '#E3EEFF', fg: BLUE },
 ];
 
-// the services grid's solid glyphs + tints, in the reference's colours
-const SERVICE_LOOK: Record<string, { icon: IconName; bg: string; fg: string }> = {
-  pharmacy: { icon: 'pharmacyFill', bg: '#DDF6F4', fg: '#0EA5A0' },
-  travel: { icon: 'planeFill', bg: '#E4EEFF', fg: '#2E7CF6' },
-  food: { icon: 'foodFill', bg: '#FFEEDD', fg: '#FF7A00' },
-  taxi: { icon: 'taxiFill', bg: '#E4EEFF', fg: '#2E7CF6' },
-  topup: { icon: 'topupFill', bg: '#FFE4E2', fg: '#F03B2E' },
-  groceries: { icon: 'basketFill', bg: '#E2F7E9', fg: '#1FAE55' },
-  fuel: { icon: 'fuelFill', bg: '#EEE6FF', fg: '#7B4DFF' },
-  events: { icon: 'ticketFill', bg: '#FFE3F0', fg: '#FF3B8D' },
-  insurance: { icon: 'shieldFill', bg: '#E4EEFF', fg: '#2E7CF6' },
-  loans: { icon: 'chartFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+// the Home services grid (user 2026-10-20): Flights, Hotels, eSIM, Remittance, Insurance, Games,
+// Airport Lounges, Loyalty, Marketplace + Taxi & Ride in the 10th slot. Flights / Hotels / eSIM are the Boxo
+// mini apps of the design guide (§9); Remittance, Games and Lounges have no backend yet: those say
+// "coming soon" instead of opening an empty screen. The other four open screens that already exist.
+const HOME_SERVICES: { key: string; label: string; icon: IconName; bg: string; fg: string }[] = [
+  { key: 'flights', label: 'Flights', icon: 'planeFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+  { key: 'hotels', label: 'Hotels', icon: 'hotelFill', bg: '#FFEEDD', fg: '#FF7A00' },
+  { key: 'esim', label: 'eSIM', icon: 'simFill', bg: '#DDF6F4', fg: '#0EA5A0' },
+  { key: 'remittance', label: 'Remittance', icon: 'remitFill', bg: '#E2F7E9', fg: '#1FAE55' },
+  { key: 'insurance', label: 'Insurance', icon: 'shieldFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+  { key: 'games', label: 'Games', icon: 'gamepadFill', bg: '#EEE6FF', fg: '#7B4DFF' },
+  { key: 'lounges', label: 'Airport Lounges', icon: 'loungeFill', bg: '#FFE3F0', fg: '#FF3B8D' },
+  { key: 'loyalty', label: 'Loyalty', icon: 'starFill', bg: '#FFF3D6', fg: '#F5A300' },
+  { key: 'marketplace', label: 'Marketplace', icon: 'cartFill', bg: '#FFE4E2', fg: '#F03B2E' },
+  { key: 'taxi', label: 'Taxi & Ride', icon: 'taxiFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+];
+const COMING_SOON: Record<string, string> = {
+  flights: 'Book flights and pay with AppO.',
+  hotels: 'Book hotels and pay with AppO.',
+  esim: 'Buy travel eSIM data plans with AppO.',
+  remittance: 'Send money abroad with AppO.',
+  games: 'Games and top-ups for your favourite titles.',
+  lounges: 'Airport lounge access, paid with AppO.',
 };
 
 
@@ -317,10 +328,16 @@ export default function HomeScreen() {
   }
 
   function openService(key: string) {
-    const svc = SERVICES.find(s => s.key === key);
-    if (svc?.route === 'market') go('market');
-    else if (svc?.route === 'lifestyle') go('lifestyle');
-    else navigation.navigate('MarketCategory', { category: key });
+    if (COMING_SOON[key]) {
+      const s = HOME_SERVICES.find(x => x.key === key);
+      return showAlert(`${s?.label ?? 'This service'} is coming soon`, COMING_SOON[key]);
+    }
+    switch (key) {
+      case 'taxi': return navigation.navigate('MarketCategory', { category: 'taxi' });
+      case 'insurance': return navigation.navigate('MarketCategory', { category: 'insurance' });
+      case 'loyalty': return go('loyalty');
+      case 'marketplace': return go('market');
+    }
   }
 
   const firstName = (user?.full_name || '').trim().split(/\s+/)[0];
@@ -498,10 +515,10 @@ export default function HomeScreen() {
           {/* Daily AppO + Offers / Stores Near You (blueprint: a daily reason to open AppO) */}
           <HomeDiscovery refreshKey={refreshKey} />
 
-          {/* services grid — each expands into a Marketplace category */}
+          {/* services grid (Flights … Marketplace) */}
           <View style={[styles.services, shadow.card]}>
-            {SERVICES.map(s => {
-              const look = SERVICE_LOOK[s.key] ?? { icon: s.icon, bg: s.bg, fg: s.fg };
+            {HOME_SERVICES.map(s => {
+              const look = s;
               return (
                 <PressableScale key={s.key} style={{ width: `${100 / serviceCols}%`, alignItems: 'center', paddingVertical: spacing.sm }} onPress={() => openService(s.key)}>
                   <View style={[styles.serviceIcon, { backgroundColor: look.bg }]}>

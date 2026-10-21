@@ -30,6 +30,8 @@ export type IconName =
   | 'coinsFill' | 'tagFill' | 'couponFill' | 'giftFill'
   | 'download' | 'print' | 'trash' | 'pause' | 'play'
   | 'myQrFill' | 'pharmacyFill' | 'fuelFill' | 'userFill'
+  // Home services (2026-10-20): eSIM, remittance, airport lounge
+  | 'simFill' | 'remitFill' | 'loungeFill'
   // marketplace
   | 'truck' | 'clock' | 'minus' | 'handCash' | 'messenger' | 'storeFront'
   // AppO Social (Instagram-style mini app)
@@ -275,6 +277,12 @@ export default function Icon({ name, size = 24, color = '#0062FF', strokeWidth =
             return <G rotation="-45" origin="12, 12">{<Path d="M7.4 7.8H12v8.4H7.4a4.2 4.2 0 010-8.4z" fill={color} />}{<Path d="M12 7.8h4.6a4.2 4.2 0 010 8.4H12z" fill={color} opacity={0.5} />}</G>;
           case 'fuelFill':
             return <>{<Path fillRule="evenodd" d="M4.6 4.4a2 2 0 012-2h6.8a2 2 0 012 2v15.8h1.1v1.6H3.5v-1.6h1.1zm2.2 1.9v4.4h6.4V6.3z" fill={color} />}{<Path d="M15.6 8.2l2.8 2.4v6.6a1.2 1.2 0 002.4 0V9.4l-2.6-2.6" stroke={color} strokeWidth={1.7} fill="none" strokeLinecap="round" strokeLinejoin="round" />}</>;
+          case 'simFill':
+            return <Path fillRule="evenodd" d="M7 2h7.6L20 7.4V20a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zm1.6 9.2v7.2h7.8v-7.2zm1.6 1.6h1.6v1.6h-1.6zm3 0h1.6v1.6h-1.6zm-3 2.6h1.6V17h-1.6zm3 0h1.6V17h-1.6z" fill={color} />;
+          case 'remitFill':
+            return <>{<Path fillRule="evenodd" d="M10 2.5a7.5 7.5 0 016.9 4.6h-2.2a5.6 5.6 0 00-2.2-2.5c.4.8.7 1.6.9 2.5h-1.9a8 8 0 00-1.5-2.9 8 8 0 00-1.5 2.9H6.6c.2-.9.5-1.7.9-2.5A5.6 5.6 0 004.4 9h3c-.1.5-.1 1-.1 1.5s0 1 .1 1.5h-3a5.6 5.6 0 003.1 4.4c-.4-.8-.7-1.6-.9-2.5h1.9c.3 1 .8 2 1.5 2.9v2.2A7.5 7.5 0 0110 2.5zm-.7 6.5h1.4c.1.5.1 1 .1 1.5s0 1-.1 1.5H9.3c-.1-.5-.1-1-.1-1.5s0-1 .1-1.5z" fill={color} />}{<Path d="M13 13.6h6.2v-2.3l3.3 3.6-3.3 3.6v-2.3H13zM19.5 20.4h-6.2v2.3L10 19.1l3.3-3.6v2.3h6.2z" fill={color} />}</>;
+          case 'loungeFill':
+            return <Path fillRule="evenodd" d="M6.5 4h11A2.5 2.5 0 0120 6.5V10a2.5 2.5 0 00-2.5 2.5V14h-11v-1.5A2.5 2.5 0 004 10V6.5A2.5 2.5 0 016.5 4zM2 12.5a2 2 0 014 0V15.5h12v-3a2 2 0 014 0V18a1.5 1.5 0 01-1.5 1.5H20V21h-2.2v-1.5H6.2V21H4v-1.5h-.5A1.5 1.5 0 012 18z" fill={color} />;
           case 'truck':
             return <>{P('M2.5 6.5h10.5v9.5H2.5zM13 9.5h4.2l3.3 3.4v3.1H13z')}{<Circle cx={6.5} cy={17.2} r={1.8} {...common} />}{<Circle cx={16.8} cy={17.2} r={1.8} {...common} />}</>;
           case 'clock':

@@ -2606,7 +2606,12 @@ sheet, 3:2 art box so its feet touch it) were re-laid out the same day at the us
   `android/app/src/main/res/values/strings.xml` `app_name` + `app.json` `displayName`. The
   `applicationId` stays `com.appopay` (changing it breaks installs/adb — see top of this file).
 - `android/app/build.gradle`: `applicationId "com.stuffrs.superapp"`. Current version:
-  **versionCode 68 / versionName "1.10.27"** (2026-10-15 — Pay QR (CPQRC) built exactly like Moe's doc / old app (device_info
+  **versionCode 69 / versionName "1.10.28"** (2026-10-22 — Home services grid replaced (user 2026-10-20): Flights, Hotels,
+  eSIM, Remittance, Insurance, Games, Airport Lounges, Loyalty, Marketplace, Taxi & Ride (`HOME_SERVICES` in HomeScreen;
+  Flights/Hotels/eSIM/Remittance/Games/Lounges = "coming soon" alert, Insurance/Taxi → MarketCategory, Loyalty, Marketplace);
+  new solid icons `simFill`, `remitFill`, `loungeFill`. `SuperApp-1.10.28-{arm64,universal}.apk` (1.10.27 removed). Verified
+  after `GRADLE EXIT: 0`: v2 SHA-256 `ac199518…120650`, 69 / 1.10.28, dex 1–2, bundle 0 `[API]`/`console.log`.)
+  68/1.10.27 (2026-10-15 — Pay QR (CPQRC) built exactly like Moe's doc / old app (device_info
   "NA", check_sum in header) + one token renew on the "Internal Panic Recovered" answer; Samilgo token **keep-alive** (renew 2 min
   before exp + on app foreground) and "Session ended" → logout when renew is impossible. `SuperApp-1.10.27-{arm64,universal}.apk`
   (1.10.26 removed), arm64 43.1 MB / universal 106.2 MB. Verified after `GRADLE EXIT: 0`: v2 SHA-256 `ac199518…120650`,
