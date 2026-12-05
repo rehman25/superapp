@@ -93,7 +93,7 @@ export default function CreatePinScreen({ navigation, route }: Props) {
 
       // Switch: registered — now sign in on the switch with the PIN just chosen, exactly as
       // the Login screen does. No BaaS call anywhere in this flow.
-      const opened = await dispatch(signInWithMpin({ mobile: nationalNumber(signupPhone, signupCc), mpin: pin }));
+      const opened = await dispatch(signInWithMpin({ mobile: nationalNumber(signupPhone, signupCc), mpin: pin, cc: signupCc }));
       dispatch(resetSignup());
       if (signInWithMpin.rejected.match(opened)) {
         showAlert('Account created', 'Your AppO account is ready. Please sign in with your mobile number and PIN.', [

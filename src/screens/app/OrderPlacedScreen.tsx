@@ -14,7 +14,7 @@ import { colors, radii, spacing } from '../../theme';
 import type { AppStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../store';
 import { marketplace } from '../../services/marketplace';
-import { trackXp } from '../../services/xpTracker';
+import { awardXp } from '../../services/loyalty';
 import BackButton from '../../components/BackButton';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'OrderPlaced'>;
@@ -33,7 +33,8 @@ export default function OrderPlacedScreen({ navigation, route }: Props) {
     marketplace
       .order(orderId)
       .then(o => {
-        if (o?.payment_status === 'paid') trackXp(userId, 'marketplace', Number(o.total), `order_${orderId}`);
+        if (o?.payment_status === 'paid')
+          awardXp({ transactionId: `MKT-${o.order_number || orderId}`, amount: o.total, currency: (o as any).currency, paymentType: 'marketplace_purchase', merchantName: (o as any).merchant_name });
       })
       .catch(() => {});
   }, [paid, orderId, userId]);

@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import BackButton from '../../components/BackButton';
-import Icon, { IconName } from '../../components/Icon';
+import Icon from '../../components/Icon';
 import { shadow } from '../../components/ui';
 import { colors, radii, spacing } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
@@ -263,9 +263,8 @@ export default function CardsScreen() {
       <View style={styles.bar}>
         <BackButton />
         <Text style={styles.barTitle}>My Cards</Text>
-        <TouchableOpacity style={styles.back} onPress={() => navigation.navigate('AddCard')} hitSlop={8} accessibilityLabel="Add card">
-          <Icon name="plus" size={20} color={colors.textInput} />
-        </TouchableOpacity>
+        {/* no "+" here: adding / requesting cards lives on Pay → Link Card (user 2026-11-01: "my card main sirf cards") */}
+        <View style={{ width: 42 }} />
       </View>
 
       <ScrollView
@@ -446,55 +445,6 @@ export default function CardsScreen() {
           </>
         ) : null}
 
-        {semOnly ? (
-          <>
-            <Text style={styles.sectionTitle}>Get more</Text>
-            <View style={[styles.card, styles.menuCard, shadow.card]}>
-              {(
-                [
-                  // the live old app: Profile → "Request a card" (AddOnCardFragment) and Home → "Add Card" (LinkCardActivity)
-                  { icon: 'walletFill', title: 'Request a card', sub: 'A new AppO virtual wallet card', go: () => navigation.navigate('RequestWallet') },
-                  { icon: 'cardFill', title: 'Add Card', sub: 'Bank · Gift · Discount · Loyalty · Coupon', go: () => navigation.navigate('AddCard') },
-                ] as { icon: IconName; title: string; sub: string; go: () => void }[]
-              ).map((m, i) => (
-                <TouchableOpacity key={m.title} style={[styles.menuRow, i > 0 && styles.linkedLine]} onPress={m.go} activeOpacity={0.7}>
-                  <View style={styles.linkedIcon}>
-                    <Icon name={m.icon} size={18} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.linkedTitle}>{m.title}</Text>
-                    <Text style={styles.metaText} numberOfLines={1}>{m.sub}</Text>
-                  </View>
-                  <Icon name="chevron" size={16} color={colors.textTertiary} strokeWidth={2.2} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        ) : (
-        <>
-        <Text style={styles.sectionTitle}>Get more</Text>
-        <View style={[styles.card, styles.menuCard, shadow.card]}>
-          {(
-            [
-              { icon: 'cardFill', title: 'Apply for a Card', sub: 'Your AppO card, after KYC', go: () => navigation.navigate('RequestCard') },
-              { icon: 'shieldFill', title: 'Get a Virtual Card', sub: 'Visa virtual card for online payments', go: () => navigation.navigate('GetCard') },
-              { icon: 'bankFill', title: 'Add Bank Card / Account', sub: 'Link a card or bank account to pay and top up', go: () => navigation.navigate('AddCard') },
-            ] as { icon: IconName; title: string; sub: string; go: () => void }[]
-          ).map((m, i) => (
-            <TouchableOpacity key={m.title} style={[styles.menuRow, i > 0 && styles.linkedLine]} onPress={m.go} activeOpacity={0.7}>
-              <View style={styles.linkedIcon}>
-                <Icon name={m.icon} size={18} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.linkedTitle}>{m.title}</Text>
-                <Text style={styles.metaText} numberOfLines={1}>{m.sub}</Text>
-              </View>
-              <Icon name="chevron" size={16} color={colors.textTertiary} strokeWidth={2.2} />
-            </TouchableOpacity>
-          ))}
-        </View>
-        </>
-        )}
       </ScrollView>
 
       {/* the old app's card dialogs */}

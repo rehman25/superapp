@@ -62,5 +62,15 @@
             android:name="android.nfc.cardemulation.host_apdu_service"
             android:resource="@xml/apduservice" />
       </service>
+      <!-- Receipt images shared as a picture (QrPrintModule.shareView) -->
+      <provider
+        android:name=".ReceiptFileProvider"
+        android:authorities="${applicationId}.receipts"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/receipt_paths" />
+      </provider>
     </application>
 </manifest>

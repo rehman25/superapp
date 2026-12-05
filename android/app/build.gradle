@@ -94,8 +94,8 @@ android {
         applicationId "com.stuffrs.superapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 69
-        versionName "1.10.28"
+        versionCode 81
+        versionName "1.10.40"
     }
     signingConfigs {
         debug {
@@ -192,6 +192,10 @@ dependencies {
     // Gson: the SDK's wire messages (com.upi.hcesdk.mpp.comm.message.*) are @SerializedName-annotated
     // and parsed with Gson, so it is a real runtime dependency, not an optional one.
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Fingerprint login + the NFC tab's "verify to pay" (com.appopay.device.DeviceModule). Same version the
+    // old app declares; it merges USE_BIOMETRIC into the manifest itself.
+    implementation("androidx.biometric:biometric:1.1.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

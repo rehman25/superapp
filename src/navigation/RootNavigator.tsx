@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { flushPendingLink, navigationRef, openLink } from './linking';
 import { initPush, stopPush } from '../services/push';
@@ -7,13 +7,11 @@ import type { PushMessage } from '../services/push';
 import { linkFrom } from '../services/push';
 import PushBanner from '../components/PushBanner';
 import { ModalHost } from '../components/AppModal';
-import DebugConsole from '../components/DebugConsole';
-import { captureConsole } from '../utils/devLog';
 import { trackDailyLogin } from '../services/xpTracker';
 import { prefetchCatalog } from '../services/catalog';
+import { loadLang } from '../i18n';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import AuthNavigator from './AuthNavigator';
-import SplashScreen from '../screens/SplashScreen';
 import MainTabsNavigator from './MainTabsNavigator';
 import AccountScreen from '../screens/app/AccountScreen';
 import MarketplaceScreen from '../screens/app/MarketplaceScreen';
@@ -41,6 +39,10 @@ import CardDetailScreen from '../screens/app/CardDetailScreen';
 import GetCardScreen from '../screens/app/GetCardScreen';
 import RequestCardScreen from '../screens/app/RequestCardScreen';
 import AddCardScreen from '../screens/app/AddCardScreen';
+import LinkCardScreen from '../screens/app/LinkCardScreen';
+import TravelScreen, { TravelDoneScreen, TravelPayScreen, TravelSelectScreen } from '../screens/app/TravelScreen';
+import { HotelBookingScreen, HotelBookingsScreen, HotelResultsScreen, HotelReviewScreen, HotelRoomsScreen } from '../screens/app/HotelScreens';
+import { FlightDoneScreen, FlightResultsScreen, FlightReviewScreen } from '../screens/app/FlightScreens';
 import SamilgoRequestCardScreen from '../screens/app/SamilgoRequestCardScreen';
 import OpenAccountScreen from '../screens/app/OpenAccountScreen';
 import CashScreen from '../screens/app/CashScreen';
@@ -77,7 +79,6 @@ const navTheme = {
   colors: { ...DefaultTheme.colors, background: colors.background, primary: colors.primary },
 };
 
-if (__DEV__) captureConsole();
 
 /** A Samilgo (Mobile PIN) session gets the old app's transaction report; a BaaS session keeps /transactions. */
 function TransactionsScreen(props: any) {
@@ -91,8 +92,6 @@ export default function RootNavigator() {
   const userId = useAppSelector(s => s.session.user?.id);
   const dispatch = useAppDispatch();
   const [ready, setReady] = useState(false);
-  /** the splash's robot entrance has played to the end — the app waits for it as well as for `ready` */
-  const [splashDone, setSplashDone] = useState(false);
   /** a push that arrived while the app was open — shown as an in-app banner */
   const [banner, setBanner] = useState<PushMessage | null>(null);
   const authRef = useRef(isAuthenticated);
@@ -101,6 +100,7 @@ export default function RootNavigator() {
   // countries / banks / currencies: warm the live catalogue once so every picker opens populated
   useEffect(() => {
     prefetchCatalog();
+    loadLang();
   }, []);
 
   useEffect(() => {
@@ -164,10 +164,9 @@ export default function RootNavigator() {
     if (isAuthenticated && userId) trackDailyLogin(userId);
   }, [isAuthenticated, userId]);
 
-  // Launch: the two-robot splash (old app's SplashActivity1) runs while the session restores. It stays
-  // until both have finished, so a quick restore never cuts the entrance short.
-  if (!ready || !splashDone) {
-    return <SplashScreen onDone={() => setSplashDone(true)} />;
+  // Launch: a plain white screen while the session restores, then straight to Onboarding / Home.
+  if (!ready) {
+    return <View style={{ flex: 1, backgroundColor: '#FFFFFF' }} />;
   }
 
   return (
@@ -208,6 +207,19 @@ export default function RootNavigator() {
           <AppStack.Screen name="GetCard" component={GetCardScreen} />
           <AppStack.Screen name="RequestCard" component={RequestCardScreen} />
           <AppStack.Screen name="AddCard" component={AddCardScreen} />
+          <AppStack.Screen name="LinkCard" component={LinkCardScreen} />
+          <AppStack.Screen name="Travel" component={TravelScreen} />
+          <AppStack.Screen name="TravelSelect" component={TravelSelectScreen} />
+          <AppStack.Screen name="TravelPay" component={TravelPayScreen} />
+          <AppStack.Screen name="TravelDone" component={TravelDoneScreen} />
+          <AppStack.Screen name="HotelResults" component={HotelResultsScreen} />
+          <AppStack.Screen name="HotelRooms" component={HotelRoomsScreen} />
+          <AppStack.Screen name="HotelReview" component={HotelReviewScreen} />
+          <AppStack.Screen name="HotelBooking" component={HotelBookingScreen} />
+          <AppStack.Screen name="HotelBookings" component={HotelBookingsScreen} />
+          <AppStack.Screen name="FlightResults" component={FlightResultsScreen} />
+          <AppStack.Screen name="FlightReview" component={FlightReviewScreen} />
+          <AppStack.Screen name="FlightDone" component={FlightDoneScreen} />
           <AppStack.Screen name="RequestWallet" component={SamilgoRequestCardScreen} />
           <AppStack.Screen name="OpenAccount" component={OpenAccountScreen} />
           <AppStack.Screen name="Cash" component={CashScreen} />
@@ -257,7 +269,6 @@ export default function RootNavigator() {
         so even non-component code (utils/whatsapp.ts, thunks) can talk to the customer */}
     <ModalHost />
     {/* on-device console (debug builds only) — the test phone cannot hold a Metro/DevTools link */}
-    {__DEV__ ? <DebugConsole /> : null}
     </SessionGuard>
   );
 }

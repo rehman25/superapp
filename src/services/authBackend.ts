@@ -35,6 +35,7 @@
 // `semOnly`), so it stays as two thunks in `store/authSlice.ts` — `signInWithPin` (BaaS login-sync)
 // and `signInWithMpin` (SEM) — that `LoginScreen` and `CreatePinScreen` pick between with this flag.
 
+import * as biometric from './biometric';
 import { ENV } from '../config/env';
 import { portal } from './portalApi';
 import * as sem from './authService';
@@ -231,15 +232,22 @@ export async function verifyOtp(mobile: string, cc: string, otp: string, purpose
 /** Forgot PIN, last step. The OTP must already be verified — both backends check that. */
 export async function resetPin(mobile: string, cc: string, newPin: string): Promise<string> {
   const phone = local(mobile, cc);
-  if (viaSamilgo('reset')) return sem.forgotMpin(phone, newPin, GATEWAY);
-  const r = await portal.signup.forgotPin.reset({
-    phone,
-    country_code: cc,
-    new_pin: newPin,
-    confirm_pin: newPin,
-    device_no: await getDeviceNo(),
-  });
-  return r?.message || r?.samilgo_status || 'PIN reset successfully';
+  let msg: string;
+  if (viaSamilgo('reset')) {
+    msg = await sem.forgotMpin(phone, newPin, GATEWAY);
+  } else {
+    const r = await portal.signup.forgotPin.reset({
+      phone,
+      country_code: cc,
+      new_pin: newPin,
+      confirm_pin: newPin,
+      device_no: await getDeviceNo(),
+    });
+    msg = r?.message || r?.samilgo_status || 'PIN reset successfully';
+  }
+  // the PIN saved for fingerprint login is the old one now — drop it; the next PIN sign-in offers it again
+  await biometric.disable();
+  return msg;
 }
 
 /** Rebind, last step: move the account's device binding to this phone. */

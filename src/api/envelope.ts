@@ -84,10 +84,12 @@ export async function buildRequest<T extends Record<string, unknown>>(
     const sum = sha512Hex(JSON.stringify(docRoot));
     return { ...docRoot, req_header_info: { ...req_header_info, check_sum: sum } } as unknown as ApiRequest<T>;
   }
+  // mapp_setpin (card Activate) — the live old app's TransactionPinSetupHelper sends device_info all "NA"
+  const NA_DEVICE_TYPES: string[] = [RequestType.SET_PIN];
   const root: ApiRequest<T> = {
     req_header_info,
     digest_info: 'NA',
-    device_info,
+    device_info: NA_DEVICE_TYPES.includes(requestType) ? { name: 'NA', manufacturer: 'NA', model: 'NA', version: 'NA', os: 'NA' } : device_info,
     request_key,
     request_data: requestData,
   } as ApiRequest<T>;

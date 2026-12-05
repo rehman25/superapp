@@ -18,7 +18,7 @@ import { balanceSummary, loadSession, money } from '../../store/sessionSlice';
 import { longDate } from '../../data/transfer';
 import { portal } from '../../services/portalApi';
 import type { AppStackParamList } from '../../navigation/types';
-import { trackXp } from '../../services/xpTracker';
+import { awardXp } from '../../services/loyalty';
 import { showAlert } from '../../components/AppModal';
 import SamilgoTransferScreen from './SamilgoTransferScreen';
 
@@ -70,7 +70,8 @@ function BaasTransferAmountScreen({ navigation, route }: Props) {
       confirmed.current = null;
       setBusy(false);
       if (r?.success === false) throw new Error(r?.error || 'Transfer failed');
-      trackXp(user?.id, 'payment', amount); // XP only once the transfer succeeded
+      // loyalty XP only once the transfer succeeded (Moe's loyalty/award)
+      awardXp({ transactionId: r?.transaction_id || r?.transaction?.id || r?.reference || r?.id, amount, currency: summary.currency, paymentType: 'transfer', merchantName: receiverName });
       dispatch(loadSession());
       navigation.replace('TransferReceipt', {
         digits,

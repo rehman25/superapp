@@ -9,6 +9,16 @@ export const fontFamily = {
   manrope: 'Manrope-Medium',
 } as const;
 
+/** Montserrat — the face of the client's 2026-11 welcome mocks (Onboarding, Welcome). Static files live in
+ *  android/app/src/main/assets/fonts; use the family per weight and leave fontWeight unset (Android would fake it). */
+export const montserrat = {
+  regular: 'Montserrat-Regular',
+  medium: 'Montserrat-Medium',
+  semibold: 'Montserrat-SemiBold',
+  bold: 'Montserrat-Bold',
+  extrabold: 'Montserrat-ExtraBold',
+} as const;
+
 export const fontSize = {
   xxs: 9, xs: 10, s: 11, sm: 12, base: 13, md: 14, lg: 15, xl: 16, xxl: 18,
   title: 20, hero: 22, heroLg: 24, heroXl: 27, display: 28,

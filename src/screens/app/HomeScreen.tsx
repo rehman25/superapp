@@ -48,6 +48,14 @@ import CardUnmaskSheet from '../../components/CardUnmaskSheet';
 import TransactionPinSheet from '../../components/TransactionPinSheet';
 import type { AppStackParamList } from '../../navigation/types';
 import { showAlert, showToast } from '../../components/AppModal';
+import LocaleSheet from '../../components/LocaleSheet';
+import { Flag } from '../../components/CountryPicker';
+import { useLang, useT } from '../../i18n';
+import { loadCountry, useCountry } from '../../i18n/country';
+import { setCountry as setSocialCountry } from '../../store/discoverSlice';
+import { operatingCountry } from '../../services/catalog';
+import type { TravelTab } from './TravelScreen';
+import { gamification, GamiProfile, TIERS } from '../../services/gamification';
 
 type Nav = NativeStackNavigationProp<AppStackParamList>;
 
@@ -74,26 +82,20 @@ const WALLET_ACTIONS: { key: string; label: string; icon: IconName; bg: string; 
 // Airport Lounges, Loyalty, Marketplace + Taxi & Ride in the 10th slot. Flights / Hotels / eSIM are the Boxo
 // mini apps of the design guide (§9); Remittance, Games and Lounges have no backend yet: those say
 // "coming soon" instead of opening an empty screen. The other four open screens that already exist.
-const HOME_SERVICES: { key: string; label: string; icon: IconName; bg: string; fg: string }[] = [
+// Home services grid = the travel supplier's customer-facing APIs (user 2026-11-01, list "Hotel API, Car API, Package API,
+// Flight API, Cruise API, Insurance API, Transfer API, Ticket API, Visa API"). Hotel Inventory / Hotel PUSH / Payment
+// Process are back-office APIs, not tiles. Every tile opens AppO Travel (TravelScreen) on its tab — Discover + search only until the supplier is wired.
+const HOME_SERVICES: { key: TravelTab; label: string; icon: IconName; bg: string; fg: string }[] = [
   { key: 'flights', label: 'Flights', icon: 'planeFill', bg: '#E4EEFF', fg: '#2E7CF6' },
   { key: 'hotels', label: 'Hotels', icon: 'hotelFill', bg: '#FFEEDD', fg: '#FF7A00' },
-  { key: 'esim', label: 'eSIM', icon: 'simFill', bg: '#DDF6F4', fg: '#0EA5A0' },
-  { key: 'remittance', label: 'Remittance', icon: 'remitFill', bg: '#E2F7E9', fg: '#1FAE55' },
-  { key: 'insurance', label: 'Insurance', icon: 'shieldFill', bg: '#E4EEFF', fg: '#2E7CF6' },
-  { key: 'games', label: 'Games', icon: 'gamepadFill', bg: '#EEE6FF', fg: '#7B4DFF' },
-  { key: 'lounges', label: 'Airport Lounges', icon: 'loungeFill', bg: '#FFE3F0', fg: '#FF3B8D' },
-  { key: 'loyalty', label: 'Loyalty', icon: 'starFill', bg: '#FFF3D6', fg: '#F5A300' },
-  { key: 'marketplace', label: 'Marketplace', icon: 'cartFill', bg: '#FFE4E2', fg: '#F03B2E' },
-  { key: 'taxi', label: 'Taxi & Ride', icon: 'taxiFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+  { key: 'cars', label: 'Car Rental', icon: 'carFill', bg: '#DDF6F4', fg: '#0EA5A0' },
+  { key: 'packages', label: 'Tour Packages', icon: 'suitcaseFill', bg: '#E2F7E9', fg: '#1FAE55' },
+  { key: 'cruises', label: 'Cruises', icon: 'shipFill', bg: '#E4EEFF', fg: '#2E7CF6' },
+  { key: 'insurance', label: 'Insurance', icon: 'shieldFill', bg: '#EEE6FF', fg: '#7B4DFF' },
+  { key: 'transfers', label: 'Transfers', icon: 'shuttleFill', bg: '#FFE3F0', fg: '#FF3B8D' },
+  { key: 'tickets', label: 'Tickets', icon: 'ticketFill', bg: '#FFF3D6', fg: '#F5A300' },
+  { key: 'visa', label: 'Visa', icon: 'passportFill', bg: '#FFE4E2', fg: '#F03B2E' },
 ];
-const COMING_SOON: Record<string, string> = {
-  flights: 'Book flights and pay with AppO.',
-  hotels: 'Book hotels and pay with AppO.',
-  esim: 'Buy travel eSIM data plans with AppO.',
-  remittance: 'Send money abroad with AppO.',
-  games: 'Games and top-ups for your favourite titles.',
-  lounges: 'Airport lounge access, paid with AppO.',
-};
 
 
 const FEAT_GAP = 8;
@@ -118,6 +120,25 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { user, accounts, cards, visaCards, transactions, loyalty, loading } = useAppSelector(s => s.session);
   const semOnly = useAppSelector(s => s.auth.semOnly);
+  const baasLinked = useAppSelector(s => s.auth.baasLinked);
+  const t = useT();
+  const [gami, setGami] = useState<GamiProfile | null>(null);
+  useEffect(() => {
+    if (!user?.id) return setGami(null);
+    let live = true;
+    gamification.profile(user.id).then(p => live && setGami(p && typeof p === 'object' ? p : null)).catch(() => live && setGami(null));
+    return () => {
+      live = false;
+    };
+  }, [user?.id]);
+  const lang = useLang();
+  // top-right chip: the country the phone is in (mobile network, else the number's dial code) + the language
+  const country = useCountry();
+  const phoneCc = useAppSelector(s => s.auth.phoneCc);
+  const [localeOpen, setLocaleOpen] = useState(false);
+  useEffect(() => {
+    loadCountry(phoneCc);
+  }, [phoneCc]);
   // Signed in with Mobile PIN (Samilgo): balance + cards come from mobile_app_cust_enq, not BaaS
   const semProfile = useAppSelector(s => s.auth.profile);
   const semEnqError = useAppSelector(s => s.auth.semEnqError);
@@ -142,14 +163,16 @@ export default function HomeScreen() {
 
   // Signed in on the switch: the wallet + card come from mobile_app_cust_enq. Offers, Social and the
   // other BaaS sections have no session in this mode — say that once, and say it if the enquiry failed.
+  // With ENV.BAAS_BRIDGE the same sign-in also tries BaaS (login-sync): say plainly whether the bank side came up and,
+  // when it did not, the server's own reason — so a tester can tell "wrong BaaS PIN" from "no BaaS user" from a timeout.
+  const baasError = useAppSelector(s => s.auth.baasError);
   useEffect(() => {
     if (!semOnly) return;
-    showToast(
-      semEnqError
-        ? `Your cards could not be loaded (${semEnqError}). Pull down to try again.`
-        : 'Signed in with Mobile PIN — offers and AppO Social are not available in this mode yet.',
-    );
-  }, [semOnly, semEnqError]);
+    if (semEnqError) return showToast(`Your cards could not be loaded (${semEnqError}). Pull down to try again.`);
+    if (baasLinked) return;
+    if (baasError && !/still answering/i.test(baasError)) return showToast(`Bank, loyalty and rewards are not connected: ${baasError}`);
+    if (!baasError) showToast('Signed in with Mobile PIN — offers and AppO Social are not available in this mode yet.');
+  }, [semOnly, semEnqError, baasLinked, baasError]);
 
   // The old Home's "Card Inactive" dialog (not cancelable): only when the card is the server's default
   // (default_card_status "1" + same card_ref_num) and Inactive — "Activate Card" opens the PIN setup.
@@ -224,9 +247,10 @@ export default function HomeScreen() {
     // a Samilgo session refreshes its cards + balance with mobile_app_cust_enq, like the old app's
     // updateBalance(); a BaaS session reloads /me, /accounts, /cards …
     if (semOnly) await dispatch(loadSemProfile());
-    else await dispatch(loadSession());
+    // the BaaS side too when this Mobile PIN session also holds a BaaS token (bank balance, loyalty badge)
+    if (!semOnly || baasLinked) await dispatch(loadSession());
     setRefreshing(false);
-  }, [dispatch, semOnly]);
+  }, [dispatch, semOnly, baasLinked]);
 
 
   function go(key: string) {
@@ -327,23 +351,19 @@ export default function HomeScreen() {
     else navigation.navigate('GetCard');
   }
 
-  function openService(key: string) {
-    if (COMING_SOON[key]) {
-      const s = HOME_SERVICES.find(x => x.key === key);
-      return showAlert(`${s?.label ?? 'This service'} is coming soon`, COMING_SOON[key]);
-    }
-    switch (key) {
-      case 'taxi': return navigation.navigate('MarketCategory', { category: 'taxi' });
-      case 'insurance': return navigation.navigate('MarketCategory', { category: 'insurance' });
-      case 'loyalty': return go('loyalty');
-      case 'marketplace': return go('market');
-    }
+  function openService(key: TravelTab) {
+    navigation.navigate('Travel', { tab: key });
   }
 
-  const firstName = (user?.full_name || '').trim().split(/\s+/)[0];
+  const firstName = (user?.full_name || semProfile?.cust_name || '').trim().split(/\s+/)[0];
   const amt = (v: number, c: string) => (hidden ? '••••••' : fmt(v, c));
-  const tierLabel = loyalty ? `${loyalty.tier_label || loyalty.tier || 'Member'} Member` : 'AppO Member';
-  const points = loyalty ? `${(loyalty.points_balance ?? 0).toLocaleString()} pts` : 'Join loyalty';
+  // top-right chip = the customer's badge (AppO Rewards), user 2026-11-01: "wahan badge ana chaiye". The best
+  // tier the server lists in /gamification/profile; no profile or no badge yet → a grey medal, "Start earning".
+  const badgeTier = bestTier(gami);
+  const badgeLabel = badgeTier ? t('{tier} Badge', { tier: t(badgeTier.label) }) : t('My Badge');
+  // second line = the customer's loyalty points (user 2026-11-07: "yahan loyalty point any chaiye") — the same
+  // /marketing/loyalty/user/{id} figure Daily AppO shows, 0 until the server has a balance
+  const badgeSub = t('{n} pts', { n: (loyalty?.points_balance ?? 0).toLocaleString() });
   const last4 = semOnly
     ? (homeCard?.mask_card_num || '').replace(/\D/g, '').slice(-4) || null
     : latestVisa
@@ -373,8 +393,16 @@ export default function HomeScreen() {
           <TouchableOpacity style={styles.search} activeOpacity={0.85} onPress={() => go('market')}>
             <Icon name="search" size={17} color={BLUE} strokeWidth={2} />
             <Text style={styles.searchText} numberOfLines={1}>
-              {width < 400 ? 'Search products…' : 'Search products, services…'}
+              {width < 400 ? t('Search…') : t('Search products, services…')}
             </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.locale}
+            onPress={() => setLocaleOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`${country.name}, ${lang === 'es' ? 'Español' : 'English'}`}>
+            <Flag country={country} size={22} />
+            <Text style={styles.localeText}>{lang.toUpperCase()}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.bell} onPress={() => navigation.navigate('Notifications')}>
             <Icon name="bellFill" size={24} color={colors.onPrimary} />
@@ -382,24 +410,35 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* profile card: photo · greeting · loyalty tier */}
+        <LocaleSheet
+          visible={localeOpen}
+          onClose={() => setLocaleOpen(false)}
+          withCountry
+          phoneCc={phoneCc}
+          // AppO Social lists merchants per country — follow the pick when AppO operates there
+          onCountry={c => {
+            if (operatingCountry(c.code)) dispatch(setSocialCountry(c.code));
+          }}
+        />
+
+        {/* profile card: photo · greeting · badge (AppO Rewards) */}
         <View style={[styles.profileRow, { marginHorizontal: gutter }]}>
           <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.navigate('Tabs', { screen: 'Profile' })}>
             <Avatar name={user?.full_name || user?.email} size={compact ? 42 : 46} ring="rgba(255,255,255,0.85)" />
           </TouchableOpacity>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.hello, compact && { fontSize: 15 }]} numberOfLines={1}>
-              {firstName ? `Hello, ${firstName} 👋` : 'Welcome back! 👋'}
+              {firstName ? t('Hello, {name} 👋', { name: firstName }) : t('Welcome back! 👋')}
             </Text>
-            <Text style={styles.greet}>{greeting()}</Text>
+            <Text style={styles.greet}>{t(greeting())}</Text>
           </View>
           <PressableScale style={styles.tier} onPress={() => go('loyalty')}>
-            <View style={styles.tierIcon}>
-              <Icon name="crown" size={13} color="#F4B400" strokeWidth={2} />
+            <View style={[styles.tierIcon, { backgroundColor: badgeTier ? badgeTier.color : 'rgba(255,255,255,0.18)' }]}>
+              <Icon name="crown" size={13} color={badgeTier && badgeTier.key !== 'silver' && badgeTier.key !== 'platinum' ? '#FFFFFF' : badgeTier ? '#4B5563' : '#F4B400'} strokeWidth={2} />
             </View>
             <View style={styles.tierText}>
-              <Text style={styles.tierLabel} numberOfLines={1}>{tierLabel}</Text>
-              <Text style={styles.tierPts} numberOfLines={1}>{points}</Text>
+              <Text style={styles.tierLabel} numberOfLines={1}>{badgeLabel}</Text>
+              <Text style={styles.tierPts} numberOfLines={1}>{badgeSub}</Text>
             </View>
             <Icon name="chevron" size={14} color={colors.onPrimary} />
           </PressableScale>
@@ -411,7 +450,7 @@ export default function HomeScreen() {
             <View style={styles.walletHead}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={styles.walletLabelRow}>
-                  <Text style={styles.walletLabel}>Wallet Balance</Text>
+                  <Text style={styles.walletLabel}>{t('Wallet Balance')}</Text>
                   <TouchableOpacity onPress={() => setHidden(h => !h)} hitSlop={8}>
                     <Icon name={hidden ? 'eyeOff' : 'eye'} size={15} color={NAVY} strokeWidth={1.8} />
                   </TouchableOpacity>
@@ -422,7 +461,7 @@ export default function HomeScreen() {
               </View>
               <PressableScale style={styles.addMoney} onPress={() => go('cashin')}>
                 <Icon name="plusBold" size={13} color={BLUE} />
-                <Text style={styles.addMoneyText}>Add Money</Text>
+                <Text style={styles.addMoneyText}>{t('Add Money')}</Text>
               </PressableScale>
             </View>
             <View style={styles.walletActions}>
@@ -431,7 +470,7 @@ export default function HomeScreen() {
                   <View style={[styles.walletActionIcon, { backgroundColor: a.bg }, a.key === 'send' && styles.walletActionSend]}>
                     {a.art ? <Image source={a.art} style={styles.walletActionArt} resizeMode="contain" /> : <Icon name={a.icon} size={24} color={a.fg} />}
                   </View>
-                  <Text style={styles.walletActionLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{a.label}</Text>
+                  <Text style={styles.walletActionLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t(a.label)}</Text>
                 </PressableScale>
               ))}
             </View>
@@ -524,7 +563,7 @@ export default function HomeScreen() {
                   <View style={[styles.serviceIcon, { backgroundColor: look.bg }]}>
                     <Icon name={look.icon} size={27} color={look.fg} />
                   </View>
-                  <Text style={styles.serviceLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{s.label}</Text>
+                  <Text style={styles.serviceLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t(s.label)}</Text>
                 </PressableScale>
               );
             })}
@@ -564,7 +603,7 @@ export default function HomeScreen() {
           ) : null}
 
           {/* portal dashboard quick actions */}
-          <SectionHeader title="Quick Actions" action="See All" onAction={() => go('more')} style={{ marginTop: spacing.xl }} />
+          <SectionHeader title={t('Quick Actions')} action={t('See All')} onAction={() => go('more')} style={{ marginTop: spacing.xl }} />
           <View style={styles.quickGrid}>
             {HOME_QUICK.map(q => (
               <PressableScale
@@ -574,8 +613,8 @@ export default function HomeScreen() {
                 <View style={[styles.quickIcon, { backgroundColor: q.bg }]}>
                   <Icon name={q.icon} size={22} color={q.fg} />
                 </View>
-                <Text style={styles.quickLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{q.label}</Text>
-                <Text style={styles.quickSub} numberOfLines={1}>{q.sub}</Text>
+                <Text style={styles.quickLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{t(q.label)}</Text>
+                <Text style={styles.quickSub} numberOfLines={1}>{t(q.sub)}</Text>
               </PressableScale>
             ))}
             {Array.from({ length: (quickCols - (HOME_QUICK.length % quickCols)) % quickCols }).map((_, i) => (
@@ -584,7 +623,7 @@ export default function HomeScreen() {
           </View>
 
           {/* recent activity — a Samilgo session shows the card's mini statement (old Home's "Recent") */}
-          <SectionHeader title="Recent Activity" action={semOnly ? undefined : 'View All'} onAction={() => navigation.navigate('Transactions')} />
+          <SectionHeader title={t('Recent Activity')} action={semOnly ? undefined : t('View All')} onAction={() => navigation.navigate('Transactions')} />
           {semOnly ? (
             !homeCard || homeInactive ? (
               <EmptyState icon="statement" title="No transactions yet" sub={homeInactive ? 'Activate your card to see its transactions.' : 'Your card payments will show up here.'} />
@@ -652,6 +691,16 @@ function MiniRow({ t, currency, onPress }: { t: MiniTxn; currency: string; onPre
 
 const HEADER_H = 212;
 
+/** The highest badge tier the server lists for the customer (any category), else null. */
+function bestTier(p: GamiProfile | null) {
+  let best = -1;
+  for (const b of p?.badges ?? []) {
+    const i = TIERS.findIndex(x => x.key === String((b as any)?.tier || '').toLowerCase());
+    if (i > best) best = i;
+  }
+  return best >= 0 ? TIERS[best] : null;
+}
+
 const styles = StyleSheet.create({
   activate: { position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -4, paddingHorizontal: 22, height: 32, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   activateText: { color: '#fff', fontSize: 12.5, fontWeight: '800' },
@@ -677,6 +726,8 @@ const styles = StyleSheet.create({
   searchText: { flex: 1, color: '#6B7A99', fontSize: 13 },
   // the reference's bell: solid white glyph in a translucent disc with a red unread dot
   bell: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  locale: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center', gap: 1 },
+  localeText: { color: colors.onPrimary, fontSize: 9, fontWeight: '800', letterSpacing: 0.4 },
   badge: { position: 'absolute', top: 9, right: 10, width: 9, height: 9, borderRadius: 4.5, backgroundColor: '#FF3B30', borderWidth: 1.5, borderColor: '#2A78FF' },
 
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.ms, marginTop: spacing.base, paddingHorizontal: 2 },

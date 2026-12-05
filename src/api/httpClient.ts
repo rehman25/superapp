@@ -4,9 +4,8 @@
 // rejections), so those are surfaced as ApiError with both httpStatus and respInfo.
 
 import axios, { AxiosError, AxiosInstance } from 'axios';
-import { devLog } from '../utils/devLog';
 import { ENV } from '../config/env';
-import { RequestType } from './endpoints';
+import { RequestType, UMPS_TYPES } from './endpoints';
 import { buildRequest } from './envelope';
 import { ApiResponse, RespInfo, errorMessage, isSuccess } from './types';
 
@@ -172,6 +171,14 @@ function isTokenRefusal(e: unknown): boolean {
   return /token/i.test(text) && /(invalid|expired|decode|null|not found|malformed)/i.test(text);
 }
 
+function umpsPanic(requestType: string, e: unknown): boolean {
+  return (
+    UMPS_TYPES.includes(requestType) &&
+    e instanceof ApiError &&
+    /internal panic|empty response/i.test(String(e.message || ''))
+  );
+}
+
 let renewing: Promise<boolean> | null = null;
 
 /** `mobile_app_renew_token` — true when a new access token was installed. */
@@ -210,7 +217,11 @@ export async function callApiRaw<TReq extends Record<string, unknown>, TRes = an
   try {
     return await sendOnce<TReq, TRes>(requestType, requestData, opts);
   } catch (e) {
-    if (usesToken && isTokenRefusal(e)) {
+    // UMPS (tap-to-pay) answers a dead / replaced Samilgo token with a bare 500 `…"Internal Panic Recovered"`, not a
+    // token error (proved on prod 2026-10-15 with umps_cpqrc_generation: valid token → a real UmpsEng answer). So for
+    // the HCE calls that panic counts as a token refusal too: renew once and ask again (2026-11-22, Moe: NFC setup
+    // "keeps failing"). Pay QR handles the same thing itself in cards.generateCustomerQr.
+    if (usesToken && (isTokenRefusal(e) || umpsPanic(requestType, e))) {
       if (await renewSamilgoToken(opts)) return sendOnce<TReq, TRes>(requestType, requestData, opts);
       // the token is dead and cannot be renewed (expired, or another sign-in replaced it) — end the session
       sessionOver('Your session has ended. You may have signed in on another device. Please sign in again.');
@@ -238,14 +249,11 @@ async function sendOnce<TReq extends Record<string, unknown>, TRes = any>(
   const target = opts?.endpoint
     ? `${opts.endpoint.replace(/\/+$/, '')}/${opts?.path || requestType}`
     : opts?.path || requestType;
-  const t0 = Date.now();
   try {
     const res = await client.post<ApiResponse<TRes>>(target, body, { headers, baseURL });
-    logSem(requestType, requestData, res.status, res.data, Date.now() - t0, opts?.endpoint ? target : baseURL);
     return { status: res.status, respInfo: res.data?.resp_info, data: res.data };
   } catch (e) {
     const err = e as AxiosError<any>;
-    logSem(requestType, requestData, err.response?.status ?? 0, err.response?.data ?? err.message, Date.now() - t0, opts?.endpoint ? target : baseURL);
     if (err.response) {
       const respInfo: RespInfo | undefined = err.response.data?.resp_info;
       throw new ApiError(
@@ -272,38 +280,6 @@ function bareRefusal(data: unknown, status: number): string {
   const obj: any = typeof data === 'object' ? data : null;
   const words = obj?.message || obj?.error || obj?.app_err_desc;
   return words ? String(words) : `Request failed with code: ${status}`;
-}
-
-/** SEM calls do not go through the BaaS axios interceptor, so without this they were invisible in
- *  logcat and in the on-device console — which is why a wrong field could not be seen. Debug builds
- *  only, and the same masking as `api/baas.ts`: PINs, OTPs and card numbers never reach the log. */
-function logSem(type: string, data: Record<string, unknown>, status: number, res: any, ms: number, host?: string) {
-  if (!__DEV__) return;
-  const SECRET = /pin|mpin|otp|password|cvv|card_num|card_number|token/i;
-  const sent: Record<string, unknown> = {};
-  Object.keys(data || {}).forEach(k => {
-    sent[k] = SECRET.test(k) ? '<hidden>' : (data as any)[k];
-  });
-  const ri = res?.resp_info;
-  // The switch answers with secrets inside resp_data: every card's cvv1/cvv2/icvv, the HCE card tokens,
-  // the session tokens and the dmk/dek keys (seen on prod, mobile_app_cust_login / _cust_enq 2026-10-05).
-  // Scrub them recursively so neither logcat nor the shareable on-device console ever holds them.
-  // Masked numbers (mask_card_num) stay — they are what the screens show anyway.
-  const SCRUB = /^(cvv\d?|icvv|.*token.*|dek|dmk|.*_kcv|mpin|pin|otp|password|d_card_num|card_number|hash_card_num)$/i;
-  const scrub = (v: any): any =>
-    Array.isArray(v)
-      ? v.map(scrub)
-      : v && typeof v === 'object'
-      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SCRUB.test(k) ? '<hidden>' : scrub(x)]))
-      : v;
-  const got = ri
-    ? { resp_code: ri.resp_code, resp_desc: ri.resp_desc, app_err_desc: ri.app_err_desc, resp_data: scrub(ri.resp_data) }
-    : scrub(res);
-  // name the host when the call was routed off the default, so a UAT-only family is obvious in the log
-  const where = host ? ` @${host.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : '';
-  const line = `[API] SEM ${type}${where} → ${status || 'network'} ${ms}ms`;
-  console.log(line, { sent, got });
-  devLog.api(`SEM ${type}`, status || 'network', ms, { sent, got });
 }
 
 /** Build + send; returns resp_data on business success, throws ApiError otherwise. */

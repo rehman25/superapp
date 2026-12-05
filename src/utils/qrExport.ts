@@ -5,7 +5,7 @@
 //   Print:    title + subtitle + QR through Android's print framework (the app's native QrPrint
 //             module), which also offers "Save as PDF".
 
-import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform, Share } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 /** what react-native-qrcode-svg hands to `getRef` */
@@ -38,6 +38,12 @@ export async function downloadQr(ref: QrRef, title: string): Promise<string> {
   const { fs, MediaCollection, android } = ReactNativeBlobUtil;
   const tmp = `${fs.dirs.CacheDir}/${name}`;
   await fs.writeFile(tmp, b64, 'base64');
+
+  if (Platform.OS === 'ios') {
+    // iOS has no Downloads folder: hand the PNG to the share sheet ("Save Image", Files, AirDrop …)
+    await Share.share({ url: `file://${tmp}`, title });
+    return 'the place you picked';
+  }
 
   if (Platform.OS === 'android' && Number(Platform.Version) >= 29) {
     // the native side reads name / parentFolder / mimeType (the bundled typing says `path`)

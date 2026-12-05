@@ -1,0 +1,524 @@
+// services/travel.ts — hotel booking, Moon's "Travel Booking API — Frontend Handover" (2026-12-01).
+//
+//   Base   ${TRAVEL_BASE_URL}/api/v1/travel        provider id 2 (the hotel provider, never changes)
+//   Auth   a Bearer for the travel host (every route but GET /providers) — while travel is on UAT that is a UAT sign-in
+//          of its own (`travelSignIn`), never the app's prod token
+//   Flow   countries → cities → hotel-codes → search → PREBOOK → book → booking-detail / cancel
+//
+// Verified on UAT 2026-12-02 with the doc's test account (reads only — search / prebook / booking-detail, no booking):
+// - Every answer is HTTP 200 `{ success, Status: { Code, Description }, … }` even for a bad request — the real result is
+//   `Status.Code`: 200 ok · 201 no rooms for these criteria · 400 fix the request · 500 supplier message. `req()` turns
+//   anything but 200 into a TravelError with the Description.
+// - search answers `HotelResult[] { HotelCode, Currency, Rooms[] }` with NO hotel name — names / stars / address come from
+//   hotel-codes, photos from hotel-details (which takes up to 20 comma-separated codes per call, ~3 s).
+// - search takes 100 hotel codes in ~6 s; Panama City has 345 hotels, so a city search is split into chunks of 100.
+// - `bookings-by-date` lists the WHOLE agency's bookings (every customer), so "My bookings" is NOT built on it: the app
+//   keeps the confirmation numbers it booked itself on this phone and reads each through booking-detail.
+//
+// The rules from the doc, enforced here: prebook always before book; book's totalFare = prebook's TotalFare exactly;
+// clientReferenceId is single-use (a new APPO-<user>-<time> per attempt; a reused one is HTTP 409).
+
+import axios, { AxiosError } from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ENV } from '../config/env';
+import { baasToken } from '../api/baas';
+
+const PROVIDER = 2;
+const host = () => (ENV.TRAVEL_BASE_URL || ENV.BAAS_BASE_URL).replace(/\/+$/, '');
+const base = () => `${host()}/api/v1/travel`;
+
+/**
+ * Travel runs on its OWN host (UAT) while the rest of the app is on prod (user 2026-12-02: "move travel only to UAT").
+ * A prod BaaS token is not valid there, so travel keeps a separate UAT session: the customer signs in once with a UAT
+ * account (`POST /api/v1/auth/login {email, password}` on the travel host, the doc's §1) and only travel calls carry
+ * that token. No credential is stored — only the token (7 days), like `cp_token`. When the module is deployed to prod
+ * and `TRAVEL_BASE_URL` is '' this switches itself off and the app's normal BaaS token is used.
+ */
+export const TRAVEL_SEPARATE = () => host() !== ENV.BAAS_BASE_URL.replace(/\/+$/, '');
+export const TRAVEL_HOST_LABEL = () => host().replace(/^https?:\/\//, '');
+const UAT_TOKEN_KEY = 'appo_travel_token_v1';
+let uatToken: string | null = null;
+let uatLoaded = false;
+const sessionListeners = new Set<(signedIn: boolean) => void>();
+
+async function travelToken(): Promise<string | null> {
+  if (!TRAVEL_SEPARATE()) return baasToken.get();
+  if (!uatLoaded) {
+    uatLoaded = true;
+    try {
+      uatToken = (await AsyncStorage.getItem(UAT_TOKEN_KEY)) || null;
+    } catch {
+      uatToken = null;
+    }
+  }
+  return uatToken;
+}
+
+async function setUatToken(t: string | null): Promise<void> {
+  uatToken = t;
+  uatLoaded = true;
+  try {
+    if (t) await AsyncStorage.setItem(UAT_TOKEN_KEY, t);
+    else await AsyncStorage.removeItem(UAT_TOKEN_KEY);
+  } catch {
+    /* memory copy still works for this run */
+  }
+  sessionListeners.forEach(l => l(!!t));
+}
+
+/** Is there a token for the travel host? (Always the app's own session when travel is on the same host.) */
+export async function travelSignedIn(): Promise<boolean> {
+  return !!(await travelToken());
+}
+
+export function onTravelSession(l: (signedIn: boolean) => void): () => void {
+  sessionListeners.add(l);
+  return () => {
+    sessionListeners.delete(l);
+  };
+}
+
+/** Sign in to the travel host (UAT) — e-mail + password, as the doc's §1. Only the token is kept. */
+export async function travelSignIn(email: string, password: string): Promise<void> {
+  try {
+    const r = await axios.post(
+      `${host()}/api/v1/auth/login`,
+      { email: email.trim(), password },
+      { timeout: 30_000, headers: { 'Content-Type': 'application/json', Accept: 'application/json' } },
+    );
+    const d: any = r.data;
+    if (d?.requires_2fa || d?.two_factor_required) throw new TravelError('This test account has two-factor sign-in on. Use one without it.');
+    if (!d?.token) throw new TravelError(String(d?.error || 'Sign-in did not return a token.'));
+    await setUatToken(String(d.token));
+  } catch (e) {
+    if (e instanceof TravelError) throw e;
+    const err = e as AxiosError<any>;
+    const b = err.response?.data;
+    throw new TravelError(
+      String((b && typeof b === 'object' && (b.error || b.message)) || (err.response ? `Sign-in failed (${err.response.status})` : 'Could not reach the travel server.')),
+      undefined,
+      err.response?.status,
+    );
+  }
+}
+
+export async function travelSignOut(): Promise<void> {
+  await setUatToken(null);
+}
+
+export const NOT_CONNECTED =
+  'Hotel booking is not connected to your sign-in yet. It is on the AppO test server for now and opens here as soon as it goes live.';
+export const SIGN_IN_NEEDED = 'Hotels run on the AppO test server (UAT) for now. Sign in with a UAT account to search and book.';
+
+export class TravelError extends Error {
+  /** true when the travel host needs (another) sign-in — the screens then offer the UAT sign-in sheet */
+  needsSignIn = false;
+  constructor(message: string, public code?: number, public http?: number, public body?: any) {
+    super(message);
+    this.name = 'TravelError';
+  }
+}
+
+function signInError(): TravelError {
+  const e = new TravelError(TRAVEL_SEPARATE() ? SIGN_IN_NEEDED : NOT_CONNECTED, undefined, 401);
+  e.needsSignIn = TRAVEL_SEPARATE();
+  return e;
+}
+
+/* ---------------------------------------------------------------- types (as the server sends them) */
+
+export interface TravelCountry { Code: string; Name: string }
+export interface TravelCity { Code: string; Name: string }
+export interface HotelInfo {
+  HotelCode: string;
+  HotelName: string;
+  /** "FiveStar" … "OneStar" | "All" */
+  HotelRating?: string;
+  Address?: string;
+  Latitude?: string;
+  Longitude?: string;
+  CityName?: string;
+  CountryCode?: string;
+}
+export interface HotelDetail {
+  HotelCode: string;
+  HotelName: string;
+  /** HTML */
+  Description?: string;
+  HotelFacilities?: string[];
+  Image?: string;
+  Images?: string[];
+  Address?: string;
+  HotelRating?: number;
+  CityName?: string;
+  CountryName?: string;
+  CheckInTime?: string;
+  CheckOutTime?: string;
+  PhoneNumber?: string;
+}
+export interface CancelPolicy {
+  /** "DD-MM-YYYY HH:mm:ss" */
+  FromDate: string;
+  ChargeType: 'Fixed' | 'Percentage' | string;
+  CancellationCharge: number;
+}
+export interface HotelRoom {
+  Name: string[] | string;
+  BookingCode: string;
+  Inclusion?: string;
+  TotalFare: number;
+  TotalTax?: number;
+  RoomPromotion?: string[] | string;
+  CancelPolicies?: CancelPolicy[];
+  MealType?: string;
+  IsRefundable?: boolean;
+  Amenities?: string[];
+}
+export interface HotelResult {
+  HotelCode: string;
+  Currency: string;
+  Rooms: HotelRoom[];
+  RateConditions?: string[];
+}
+export interface BookingDetail {
+  BookingStatus?: string;
+  VoucherStatus?: boolean;
+  ConfirmationNumber?: string;
+  CheckIn?: string;
+  CheckOut?: string;
+  BookingDate?: string;
+  NoOfRooms?: number;
+  HotelDetails?: { HotelName?: string; Rating?: string; AddressLine1?: string; City?: string; HotelCode?: string };
+  Rooms?: (HotelRoom & {
+    Currency?: string;
+    Status?: string;
+    CustomerDetails?: { CustomerNames?: { Title?: string; FirstName?: string; LastName?: string; Type?: string }[] }[];
+  })[];
+  RateConditions?: string[];
+}
+
+export interface RoomGuests { adults: number; childrenAges: number[] }
+export interface HotelQuery {
+  countryCode: string;
+  countryName: string;
+  cityCode: string;
+  cityName: string;
+  /** YYYY-MM-DD */
+  checkIn: string;
+  checkOut: string;
+  /** ISO-2 of the guest */
+  nationality: string;
+  rooms: RoomGuests[];
+}
+export interface Guest { title: 'Mr' | 'Mrs' | 'Ms'; firstName: string; lastName: string }
+
+/* ---------------------------------------------------------------- transport */
+
+async function req<T = any>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>, timeout = 60_000): Promise<T> {
+  const tok = await travelToken();
+  if (!tok) throw signInError();
+  let d: any;
+  try {
+    const r = await axios.request({
+      method,
+      url: base() + path,
+      data: body,
+      timeout,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${tok}` },
+    });
+    d = r.data;
+  } catch (e) {
+    const err = e as AxiosError<any>;
+    const st = err.response?.status;
+    const b = err.response?.data;
+    if (st === 401 || st === 403) {
+      // the UAT token expired / was refused → drop it so the screen asks to sign in again
+      if (TRAVEL_SEPARATE()) await setUatToken(null);
+      throw signInError();
+    }
+    if (st === 404 && typeof b === 'string') throw new TravelError('Hotel booking is not available yet.', undefined, st, b);
+    if (st === 409) throw new TravelError(b?.error || 'This booking was already submitted.', undefined, st, b);
+    const words = (b && typeof b === 'object' && (b.Status?.Description || b.error || b.message)) || null;
+    if (words) throw new TravelError(String(words), b?.Status?.Code, st, b);
+    if (st) throw new TravelError(`Request failed (${st})`, undefined, st, b);
+    throw new TravelError(
+      err.code === 'ECONNABORTED' ? 'The hotel service took too long to answer. Please try again.' : 'Could not reach the hotel service. Check your internet connection.',
+    );
+  }
+  const code = Number(d?.Status?.Code ?? 200);
+  if (code === 201) throw new TravelError('No rooms are available for these dates and guests.', 201, 200, d);
+  if (code !== 200) throw new TravelError(String(d?.Status?.Description || 'The hotel service refused the request.'), code, 200, d);
+  if (d?.success === false) throw new TravelError(String(d?.error || d?.message || 'Request failed'), undefined, 200, d);
+  return d as T;
+}
+
+/** Run `jobs` with at most `n` in flight. */
+async function limit<T>(n: number, jobs: (() => Promise<T>)[]): Promise<PromiseSettledResult<T>[]> {
+  const out: PromiseSettledResult<T>[] = new Array(jobs.length);
+  let i = 0;
+  const worker = async () => {
+    while (i < jobs.length) {
+      const k = i++;
+      try {
+        out[k] = { status: 'fulfilled', value: await jobs[k]() };
+      } catch (reason) {
+        out[k] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  return out;
+}
+
+const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+
+/* ---------------------------------------------------------------- catalogue (cached for the app's life) */
+
+let countriesCache: TravelCountry[] | null = null;
+const citiesCache = new Map<string, TravelCity[]>();
+const hotelsCache = new Map<string, HotelInfo[]>();
+const detailCache = new Map<string, HotelDetail>();
+
+export async function countries(): Promise<TravelCountry[]> {
+  if (countriesCache) return countriesCache;
+  const d = await req<{ CountryList: TravelCountry[] }>('GET', `/${PROVIDER}/countries`);
+  countriesCache = (d.CountryList || []).sort((a, b) => a.Name.localeCompare(b.Name));
+  return countriesCache;
+}
+
+export async function cities(countryCode: string): Promise<TravelCity[]> {
+  const hit = citiesCache.get(countryCode);
+  if (hit) return hit;
+  const d = await req<{ CityList: TravelCity[] }>('GET', `/${PROVIDER}/cities/${encodeURIComponent(countryCode)}`);
+  const list = (d.CityList || []).sort((a, b) => a.Name.localeCompare(b.Name));
+  citiesCache.set(countryCode, list);
+  return list;
+}
+
+export async function hotelsInCity(cityCode: string): Promise<HotelInfo[]> {
+  const hit = hotelsCache.get(cityCode);
+  if (hit) return hit;
+  const d = await req<{ Hotels: HotelInfo[] }>('GET', `/${PROVIDER}/hotel-codes/${encodeURIComponent(cityCode)}`);
+  const list = d.Hotels || [];
+  hotelsCache.set(cityCode, list);
+  return list;
+}
+
+/** Details (photos, description, facilities) for any number of hotels — 20 per call, 3 calls in flight. */
+export async function hotelDetails(codes: string[]): Promise<Map<string, HotelDetail>> {
+  const missing = codes.filter(c => !detailCache.has(c));
+  const jobs = chunk(missing, 20).map(part => () =>
+    req<{ HotelDetails: HotelDetail[] }>('POST', `/${PROVIDER}/hotel-details`, { hotelCodes: part.join(',') }),
+  );
+  const res = await limit(3, jobs);
+  res.forEach(r => {
+    if (r.status === 'fulfilled') (r.value.HotelDetails || []).forEach(h => detailCache.set(String(h.HotelCode), h));
+  });
+  const out = new Map<string, HotelDetail>();
+  codes.forEach(c => {
+    const h = detailCache.get(c);
+    if (h) out.set(c, h);
+  });
+  return out;
+}
+export const cachedDetail = (code: string) => detailCache.get(code);
+
+/* ---------------------------------------------------------------- search → prebook → book */
+
+/** The last search's results, so the room screen does not carry long booking codes through route params. */
+const results = new Map<string, HotelResult>();
+export const searchResult = (code: string) => results.get(code);
+
+const SEARCH_CODES_MAX = 400; // 4 calls of 100 — a big city (Dubai) has thousands
+
+export async function search(q: HotelQuery, codes: string[]): Promise<HotelResult[]> {
+  const body = (part: string[]) => ({
+    checkIn: q.checkIn,
+    checkOut: q.checkOut,
+    hotelCodes: part.join(','), // a comma-separated STRING, not an array
+    guestNationality: q.nationality,
+    paxRooms: q.rooms.map(r => ({ adults: r.adults, children: r.childrenAges.length, childrenAges: r.childrenAges })),
+    responseTime: 20,
+    isDetailedResponse: true,
+    filters: { refundable: false, noOfRooms: 0, mealType: 0 },
+  });
+  const jobs = chunk(codes.slice(0, SEARCH_CODES_MAX), 100).map(part => () =>
+    req<{ HotelResult: HotelResult[] }>('POST', `/${PROVIDER}/search`, body(part), 90_000),
+  );
+  const res = await limit(4, jobs);
+  const found: HotelResult[] = [];
+  let firstError: unknown = null;
+  res.forEach(r => {
+    if (r.status === 'fulfilled') found.push(...(r.value.HotelResult || []));
+    else if (!(r.reason instanceof TravelError && r.reason.code === 201)) firstError = firstError || r.reason;
+  });
+  // every chunk failed for a real reason (not "no rooms") → say so instead of an empty list
+  if (!found.length && firstError) throw firstError;
+  results.clear();
+  found.forEach(h => results.set(String(h.HotelCode), h));
+  return found;
+}
+
+export async function prebook(bookingCode: string): Promise<HotelResult> {
+  const d = await req<{ HotelResult: HotelResult[] }>('POST', `/${PROVIDER}/prebook`, { bookingCode, paymentMode: 'Limit' });
+  const h = (d.HotelResult || [])[0];
+  if (!h?.Rooms?.length) throw new TravelError('This room is no longer available. Please choose another one.');
+  return h;
+}
+
+export interface BookResult {
+  confirmationNumber: string;
+  status?: string;
+  wallet?: { charged?: number; transaction_id?: string; new_balance?: number };
+  raw: any;
+}
+
+export async function book(args: {
+  bookingCode: string;
+  /** prebook's TotalFare, unchanged — the supplier rejects any other amount */
+  totalFare: number;
+  guests: Guest[];
+  email: string;
+  phone: string;
+  /** customer id for the single-use reference */
+  userRef: string;
+}): Promise<BookResult> {
+  const clientReferenceId = `APPO-${String(args.userRef || 'C').replace(/[^A-Za-z0-9]/g, '').slice(-12)}-${Date.now()}`;
+  const d = await req<any>(
+    'POST',
+    `/${PROVIDER}/book`,
+    {
+      bookingCode: args.bookingCode,
+      paymentMode: 'Wallet', // charges the customer's AppO USD account at book time (live since 2026-12-01)
+      guestDetails: args.guests.map(g => ({ title: g.title, firstName: g.firstName.trim(), lastName: g.lastName.trim(), type: 'Adult' })),
+      clientReferenceId,
+      totalFare: args.totalFare,
+      emailId: args.email.trim(),
+      phoneNumber: args.phone.trim(),
+      bookingType: 'Voucher',
+    },
+    120_000,
+  );
+  const conf = d?.ConfirmationNumber || d?.BookResult?.ConfirmationNumber || d?.confirmation_number || d?.confirmationNumber;
+  if (!conf) throw new TravelError(String(d?.Status?.Description || 'The booking did not return a confirmation number.'), undefined, 200, d);
+  return { confirmationNumber: String(conf), status: d?.BookingStatus || d?.Status?.Description, wallet: d?.wallet, raw: d };
+}
+
+export async function bookingDetail(confirmationNumber: string): Promise<BookingDetail> {
+  const d = await req<{ BookingDetail: BookingDetail }>('POST', `/${PROVIDER}/booking-detail`, { confirmationNumber, paymentMode: 'Limit' });
+  return d.BookingDetail || {};
+}
+
+export async function cancelBooking(confirmationNumber: string): Promise<any> {
+  return req<any>('POST', `/${PROVIDER}/cancel`, { confirmationNumber });
+}
+
+/* ---------------------------------------------------------------- the customer's own bookings (this phone) */
+
+const MINE_KEY = 'appo_hotel_bookings_v1';
+export interface MyBooking {
+  confirmationNumber: string;
+  hotelName: string;
+  hotelCode: string;
+  city: string;
+  checkIn: string;
+  checkOut: string;
+  total: number;
+  currency: string;
+  image?: string;
+  at: number;
+}
+
+export async function myBookings(): Promise<MyBooking[]> {
+  try {
+    const v = JSON.parse((await AsyncStorage.getItem(MINE_KEY)) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function rememberBooking(b: MyBooking): Promise<void> {
+  try {
+    const list = (await myBookings()).filter(x => x.confirmationNumber !== b.confirmationNumber);
+    await AsyncStorage.setItem(MINE_KEY, JSON.stringify([b, ...list].slice(0, 100)));
+  } catch {
+    /* the booking itself is on the server; only the phone's shortcut list is lost */
+  }
+}
+
+/* ---------------------------------------------------------------- readers */
+
+export const roomName = (r: { Name?: string[] | string }) => (Array.isArray(r.Name) ? r.Name.join(' + ') : r.Name || 'Room');
+export const minFare = (h: HotelResult) => Math.min(...h.Rooms.map(r => Number(r.TotalFare) || Infinity));
+
+const STAR_WORDS: Record<string, number> = { OneStar: 1, TwoStar: 2, ThreeStar: 3, FourStar: 4, FiveStar: 5 };
+export function stars(v?: string | number | null): number {
+  if (typeof v === 'number') return Math.max(0, Math.min(5, Math.round(v)));
+  return STAR_WORDS[String(v || '')] || 0;
+}
+
+/** HTML from the supplier → plain text (descriptions, rate conditions; the conditions arrive entity-escaped). */
+export function plain(html?: string): string {
+  return String(html || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/<\s*(br|\/p|\/li|\/div|\/h\d)\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/â€™/g, '’')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "DD-MM-YYYY HH:mm:ss" (policies), "YYYY-MM-DD…" (booking detail) or "DD-Mon-YYYY" → "13 Dec 2026". */
+export function prettyDate(v?: string): string {
+  const s = String(v || '');
+  let m = s.match(/^(\d{2})-(\d{2})-(\d{4})/);
+  if (m) return `${Number(m[1])} ${MON[Number(m[2]) - 1]} ${m[3]}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}`;
+  return s;
+}
+
+/** One line per cancellation rule, oldest first. */
+export function policyLines(p: CancelPolicy[] | undefined, currency: string): string[] {
+  const list = [...(p || [])];
+  const key = (x: CancelPolicy) => {
+    const m = x.FromDate.match(/^(\d{2})-(\d{2})-(\d{4})/);
+    return m ? `${m[3]}${m[2]}${m[1]}` : x.FromDate;
+  };
+  list.sort((a, b) => key(a).localeCompare(key(b)));
+  return list.map((x, i) => {
+    const charge = Number(x.CancellationCharge) || 0;
+    if (charge === 0) {
+      const next = list[i + 1];
+      return next ? `Free cancellation until ${prettyDate(next.FromDate)}` : 'Free cancellation';
+    }
+    const amount = x.ChargeType === 'Percentage' ? `${charge}% of the booking` : money(charge, currency);
+    return `From ${prettyDate(x.FromDate)}: ${amount} charge`;
+  });
+}
+
+export function money(n: number | string | undefined, currency = 'USD'): string {
+  const v = Number(n) || 0;
+  return `${currency} ${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** YYYY-MM-DD of a local date. */
+export function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function nightsBetween(checkIn: string, checkOut: string): number {
+  const a = new Date(`${checkIn.slice(0, 10)}T00:00:00`).getTime();
+  const b = new Date(`${checkOut.slice(0, 10)}T00:00:00`).getTime();
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}

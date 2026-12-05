@@ -16,7 +16,8 @@
 // in env.ts to go back to them.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Linking, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import type { WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
@@ -66,16 +67,18 @@ function query(params: Record<string, string | number | undefined>): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** Where the pages live: inside the APK (repo `web/`, copied to android assets by the
- *  `copyWebPages` gradle task) or on BaaS — `ENV.WEB_MODE`. */
-const BUNDLED = 'file:///android_asset/web/';
+/** Where the pages live: inside the app (repo `web/` — copied to android assets by the `copyWebPages`
+ *  gradle task, and added to the iOS app bundle as the `web` folder reference in Xcode) or on BaaS —
+ *  `ENV.WEB_MODE`. */
+const BUNDLED =
+  Platform.OS === 'ios' ? `file://${ReactNativeBlobUtil.fs.dirs.MainBundleDir}/web/` : 'file:///android_asset/web/';
 const SOCIAL_URL = ENV.WEB_MODE === 'bundled' ? `${BUNDLED}social/index.html` : ENV.SOCIAL_WEB_URL;
 const MARKET_URL = ENV.WEB_MODE === 'bundled' ? `${BUNDLED}marketplace/index.html` : ENV.MARKETPLACE_WEB_URL;
 
 /** Route → web page + query. `embedded=1` tells the page it runs inside the app (hide its own chrome);
  *  `country` is the customer's discovery country (Social lists are filtered by it server-side). */
 function targetFor(name: string, params: any, country?: string): { url: string; title: string } {
-  const common = { embedded: 1, platform: 'android', app: DeviceInfo.getVersion(), country };
+  const common = { embedded: 1, platform: Platform.OS, app: DeviceInfo.getVersion(), country };
   switch (name) {
     case 'Merchant':
       return {
@@ -101,7 +104,9 @@ function targetFor(name: string, params: any, country?: string): { url: string; 
 
 /** a request may load inside the WebView: the bundled pages or the BaaS hosts */
 function allowedInside(url: string): boolean {
-  return url.startsWith(BUNDLED) || ALLOWED_HOSTS.includes(hostOf(url));
+  // iOS may report the bundle path as /private/var/… or /var/…, so match the app's own web folder by its tail
+  const bundled = url.startsWith(BUNDLED) || (Platform.OS === 'ios' && url.startsWith('file://') && url.includes('.app/web/'));
+  return bundled || ALLOWED_HOSTS.includes(hostOf(url));
 }
 
 const samePage = (a: string, b: string) => a.split('?')[0].replace(/\/+$/, '') === b.split('?')[0].replace(/\/+$/, '');
@@ -244,6 +249,7 @@ export default function WebAppScreen({ navigation, route }: Props) {
             key={gen}
             ref={web}
             source={{ uri: target.url }}
+            allowingReadAccessToURL={BUNDLED}
             style={styles.web}
             javaScriptEnabled
             domStorageEnabled

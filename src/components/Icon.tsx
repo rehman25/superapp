@@ -7,7 +7,7 @@ import Svg, { G, Path, Circle, Rect } from 'react-native-svg';
 export type IconName =
   | 'card' | 'wallet' | 'balance' | 'statement' | 'addCard' | 'star' | 'lock'
   | 'sliders' | 'qr' | 'scan' | 'send' | 'topup' | 'recharge' | 'bill'
-  | 'pin' | 'key' | 'shield' | 'history' | 'chart' | 'gift' | 'cart' | 'plane'
+  | 'pin' | 'location' | 'key' | 'shield' | 'history' | 'chart' | 'gift' | 'cart' | 'plane'
   | 'user' | 'device' | 'globe' | 'doc' | 'logout' | 'bell' | 'chevron' | 'receive'
   | 'home' | 'grid' | 'search' | 'plus' | 'tag' | 'shirt' | 'hotel' | 'train' | 'bus'
   | 'car' | 'film' | 'ticket' | 'gamepad' | 'heart' | 'bolt' | 'flame' | 'drop' | 'back'
@@ -32,6 +32,10 @@ export type IconName =
   | 'myQrFill' | 'pharmacyFill' | 'fuelFill' | 'userFill'
   // Home services (2026-10-20): eSIM, remittance, airport lounge
   | 'simFill' | 'remitFill' | 'loungeFill'
+  // Pay → Link Card (2026-11-01)
+  | 'linkFill'
+  // Home travel services (2026-11-01)
+  | 'carFill' | 'suitcaseFill' | 'shipFill' | 'shuttleFill' | 'passportFill'
   // marketplace
   | 'truck' | 'clock' | 'minus' | 'handCash' | 'messenger' | 'storeFront'
   // AppO Social (Instagram-style mini app)
@@ -87,6 +91,8 @@ export default function Icon({ name, size = 24, color = '#0062FF', strokeWidth =
           case 'pin':
           case 'key':
             return <>{<Circle cx={8} cy={12} r={4} {...common} />}{P('M11 12h9M17 12v3M20 12v2')}</>;
+          case 'location':
+            return <>{P('M12 21s-7-6.2-7-11.5A7 7 0 0112 2.5a7 7 0 017 7C19 14.8 12 21 12 21z')}{<Circle cx={12} cy={9.5} r={2.6} {...common} />}</>;
           case 'shield':
             return P('M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z M9 12l2 2 4-4');
           case 'history':
@@ -247,6 +253,18 @@ export default function Icon({ name, size = 24, color = '#0062FF', strokeWidth =
             return <Path fillRule="evenodd" d="M2 3h3.2l.7 3H21l-2.2 8.4H8.1L8.6 16H19v1.8H7.1L4.5 4.8H2zm7 16a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zm8 0a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2z" fill={color} />;
           case 'starFill':
             return <Path d="M12 2.6l2.9 6.1 6.7.8-4.9 4.6 1.3 6.6L12 17.4l-6 3.3 1.3-6.6-4.9-4.6 6.7-.8z" fill={color} />;
+          case 'carFill':
+            return <Path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z" fill={color} />;
+          case 'suitcaseFill':
+            return <Path d="M20 6h-3V4c0-1.11-.89-2-2-2H9c-1.11 0-2 .89-2 2v2H4c-1.11 0-2 .89-2 2v11c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zM9 4h6v2H9V4zm11 15H4v-2h16v2zm0-5H4V8h3v2h2V8h6v2h2V8h3v6z" fill={color} />;
+          case 'shipFill':
+            return <Path d="M20 21c-1.39 0-2.78-.47-4-1.32-2.44 1.71-5.56 1.71-8 0C6.78 20.53 5.39 21 4 21H2v2h2c1.38 0 2.74-.35 4-.99 2.52 1.29 5.48 1.29 8 0 1.26.65 2.62.99 4 .99h2v-2h-2zM3.95 19H4c1.6 0 3.02-.88 4-2 .98 1.12 2.4 2 4 2s3.02-.88 4-2c.98 1.12 2.4 2 4 2h.05l1.89-6.68c.08-.26.06-.54-.06-.78s-.34-.42-.6-.5L20 10.62V6c0-1.1-.9-2-2-2h-3V1H9v3H6c-1.1 0-2 .9-2 2v4.62l-1.29.42c-.26.08-.48.26-.6.5s-.15.52-.06.78L3.95 19zM6 6h12v3.97L12 8 6 9.97V6z" fill={color} />;
+          case 'shuttleFill':
+            return <Path d="M17 5H3c-1.1 0-2 .89-2 2v9h2c0 1.65 1.34 3 3 3s3-1.35 3-3h5.5c0 1.65 1.34 3 3 3s3-1.35 3-3H23v-5l-6-6zM3 11V7h4v4H3zm3 6.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM13 11H9V7h4v4zm4.5 6.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM15 11V7h1l4 4h-5z" fill={color} />;
+          case 'passportFill':
+            return <><Path fillRule="evenodd" d="M6.5 2H17a2 2 0 012 2v16a2 2 0 01-2 2H6.5A1.5 1.5 0 015 20.5v-17A1.5 1.5 0 016.5 2zM12 5.6a4 4 0 100 8 4 4 0 000-8zM8.5 16.6v1.8h7v-1.8z" fill={color} /><Path d="M12 7.4a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z" fill={color} /></>;
+          case 'linkFill':
+            return <G rotation="-45" origin="12, 12"><Path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z" fill={color} /></G>;
           case 'cardFill':
             return <Path fillRule="evenodd" d="M4 4.5h16A2.5 2.5 0 0122.5 7v1.5h-21V7A2.5 2.5 0 014 4.5zm-2.5 6h21V17a2.5 2.5 0 01-2.5 2.5H4A2.5 2.5 0 011.5 17zM4 14h5v1.8H4z" fill={color} />;
           case 'bellFill':

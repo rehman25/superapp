@@ -19,7 +19,7 @@
 // as the user asked (`ENV.LOGIN_REBIND_BACKEND: 'old-app'`). The BaaS `login-sync` sign-in (Moe's v7) is
 // still here behind `USE_BAAS_LOGIN`; setting that flag to 'baas' is the whole switch back.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Image,
@@ -49,6 +49,8 @@ import { COUNTRIES, Country, DEFAULT_COUNTRY } from '../../data/countries';
 import { nationalNumber, validateMobile } from '../../utils/validators';
 import type { AuthStackParamList } from '../../navigation/types';
 import { showAlert } from '../../components/AppModal';
+import * as bio from '../../services/biometric';
+import { t as tr, useT } from '../../i18n';
 
 /**
  * The last number that signed in, kept on the phone like the old app's Prefs MOBILE_NUMBER / COUNTRY_CODE.
@@ -72,6 +74,7 @@ function FieldError({ text }: { text: string }) {
 }
 
 export default function LoginScreen({ navigation }: Props) {
+  const t = useT();
   const dispatch = useAppDispatch();
   const { status, error, pending2fa } = useAppSelector(s => s.auth);
 
@@ -108,15 +111,19 @@ export default function LoginScreen({ navigation }: Props) {
   const [code, setCode] = useState('');
   const [backup, setBackup] = useState(false);
   const [migrating, setMigrating] = useState<string | null>(null);
+  // fingerprint login (services/biometric.ts): the number it is on for, read once
+  const [bioFor, setBioFor] = useState<bio.SavedLogin | null>(null);
+  const autoPrompted = useRef(false);
 
   const cc = `+${country.dial}`;
   const phoneOk = validateMobile(mobile, cc).ok;
+  const bioReady = mode === 'phone' && !!bioFor && bioFor.cc === cc && bioFor.phone === nationalNumber(mobile, cc);
   const emailOk = EMAIL_RE.test(email.trim());
   const idOk = mode === 'email' ? emailOk : phoneOk;
   const pwOk = mode === 'phone' ? /^\d{6}$/.test(password) : password.length >= 6;
   const canSubmit = useMemo(() => idOk && pwOk, [idOk, pwOk]);
-  const idErr = touched.id && !idOk ? (mode === 'email' ? 'Invalid email address.' : 'Invalid mobile number.') : null;
-  const pwErr = touched.pw && !pwOk ? (mode === 'phone' ? 'Enter your 6-digit PIN.' : 'Invalid password.') : null;
+  const idErr = touched.id && !idOk ? (mode === 'email' ? t('Invalid email address.') : t('Invalid mobile number.')) : null;
+  const pwErr = touched.pw && !pwOk ? (mode === 'phone' ? t('Enter your 6-digit PIN.') : t('Invalid password.')) : null;
   const loading = status === 'loading';
 
   const borderFor = (ok: boolean, err: string | null, field: 'id' | 'pw' | 'code', value: string) =>
@@ -139,7 +146,7 @@ export default function LoginScreen({ navigation }: Props) {
     // after a rebind. Pick one, never both.
     if (mode === 'phone') {
       const phone = nationalNumber(mobile, cc);
-      setMigrating('Signing in...');
+      setMigrating(t('Signing in...'));
 
       // BaaS mobile + PIN (`/signup/login-sync`) only when LOGIN_REBIND_BACKEND is 'baas' — the design
       // Moe's v7 wants and the only path that yields a `cp_token`, so every BaaS-backed screen works.
@@ -155,38 +162,86 @@ export default function LoginScreen({ navigation }: Props) {
         return;
       }
 
-      // mobile_app_cust_login, and nothing else. BaaS is not called here at all.
-      const res = await dispatch(signInWithMpin({ mobile: phone, mpin: password }));
-      setMigrating(null);
-      // the old app saves MOBILE_NUMBER / COUNTRY_CODE on a successful login, to prefill next time
-      if (signInWithMpin.fulfilled.match(res)) {
-        dispatch(setPhone({ cc, phone }));
-        AsyncStorage.setItem(LAST_LOGIN_KEY, JSON.stringify({ cc, phone })).catch(() => {});
-      }
-      if (signInWithMpin.rejected.match(res)) {
-        const msg = String(res.payload || 'Something went wrong');
-        if (msg.startsWith('DEVICE_BINDING:')) {
-          // the account is bound to another phone — the switch's own rebind is the way back in
-          showAlert(
-            'This account is on another phone',
-            msg.replace('DEVICE_BINDING:', '') + '\n\nRebind it to this phone with an SMS code?',
-            [
-              { text: 'Not now', style: 'cancel' },
-              { text: 'Rebind', onPress: () => navigation.navigate('PhoneEntry', { mode: 'rebind' }) },
-            ],
-          );
-        } else {
-          showAlert('Login Error', msg);
-        }
-      }
+      await mpinSignIn(phone, password, false);
       return;
     }
 
     const res = await dispatch(signIn({ email: email.trim(), password }));
     if (signIn.rejected.match(res)) {
-      showAlert('Login Error', (res.payload as string) || 'Something went wrong');
+      showAlert(t('Login Error'), (res.payload as string) || t('Something went wrong'));
     }
   }
+
+  /**
+   * mobile_app_cust_login — with ENV.BAAS_BRIDGE the same mobile + PIN first go to BaaS login-sync (authSlice), whose
+   * result never decides this sign-in. `viaBio`: the PIN came from the
+   * fingerprint store, so a refused PIN switches fingerprint login off instead of leaving a dead button.
+   */
+  async function mpinSignIn(phone: string, mpin: string, viaBio: boolean) {
+    setMigrating(t('Signing in...'));
+    const res = await dispatch(signInWithMpin({ mobile: phone, mpin, cc }));
+    setMigrating(null);
+    // the old app saves MOBILE_NUMBER / COUNTRY_CODE on a successful login, to prefill next time
+    if (signInWithMpin.fulfilled.match(res)) {
+      dispatch(setPhone({ cc, phone }));
+      AsyncStorage.setItem(LAST_LOGIN_KEY, JSON.stringify({ cc, phone })).catch(() => {});
+      if (!viaBio) offerFingerprint(cc, phone, mpin);
+      return;
+    }
+    if (!signInWithMpin.rejected.match(res)) return;
+    const msg = String(res.payload || t('Something went wrong'));
+    if (msg.startsWith('DEVICE_BINDING:')) {
+      // the account is bound to another phone — the switch's own rebind is the way back in
+      showAlert(
+        t('This account is on another phone'),
+        `${msg.replace('DEVICE_BINDING:', '')}\n\n${t('Rebind it to this phone with an SMS code?')}`,
+        [
+          { text: t('Not now'), style: 'cancel' },
+          { text: t('Rebind'), onPress: () => navigation.navigate('PhoneEntry', { mode: 'rebind' }) },
+        ],
+      );
+    } else if (viaBio && /pin|password|credential/i.test(msg) && !/network|connect|timeout/i.test(msg)) {
+      // the saved PIN is no longer the customer's PIN (changed or reset elsewhere)
+      await bio.disable();
+      setBioFor(null);
+      showAlert(t('Login Error'), `${msg}\n\n${t('Fingerprint login was turned off. Sign in with your PIN to turn it on again.')}`);
+    } else {
+      showAlert(t('Login Error'), msg);
+    }
+  }
+
+  /** One scan → the saved PIN → the normal sign-in. */
+  async function fingerprintSignIn() {
+    if (!bioFor) return;
+    Keyboard.dismiss();
+    let pin: string;
+    try {
+      pin = await bio.unlockPin();
+    } catch (e: any) {
+      if (e?.code === 'INVALIDATED' || e?.code === 'NOT_ENROLLED') setBioFor(null);
+      if (e?.code !== 'CANCELLED') showAlert(t('Fingerprint login'), e?.message || t('Fingerprint could not be read.'));
+      return;
+    }
+    await mpinSignIn(bioFor.phone, pin, true);
+  }
+
+  // open the fingerprint prompt by itself once, when it is on for the number already in the field
+  useEffect(() => {
+    let live = true;
+    bio.savedLogin().then(saved => {
+      if (live) setBioFor(saved);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!bioReady || autoPrompted.current || pending2fa) return;
+    autoPrompted.current = true;
+    const h = setTimeout(fingerprintSignIn, 400);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bioReady]);
 
 
   async function onVerify() {
@@ -268,11 +323,11 @@ export default function LoginScreen({ navigation }: Props) {
 
         <Image source={images.logo} style={styles.logo} resizeMode="contain" />
 
-        <Text style={styles.title}>Welcome Back</Text>
+        <Text style={styles.title}>{t('Welcome Back')}</Text>
         <Text style={styles.subtitle}>
           {mode === 'phone'
-            ? 'Good to see you again. Please sign in to continue by entering your mobile number & PIN'
-            : 'Good to see you again. Please sign in to continue by entering your email & password'}
+            ? t('Good to see you again. Please sign in to continue by entering your mobile number & PIN')
+            : t('Good to see you again. Please sign in to continue by entering your email & password')}
         </Text>
 
         {/* mobile number (default) or e-mail */}
@@ -286,7 +341,7 @@ export default function LoginScreen({ navigation }: Props) {
             <View style={styles.divider} />
             <TextInput
               value={mobile}
-              onChangeText={t => setMobile(t.replace(/\D/g, '').slice(0, 15))}
+              onChangeText={v => setMobile(v.replace(/\D/g, '').slice(0, 15))}
               onFocus={() => setFocus('id')}
               onBlur={() => {
                 setFocus(null);
@@ -294,7 +349,7 @@ export default function LoginScreen({ navigation }: Props) {
               }}
               keyboardType="phone-pad"
               autoComplete="tel"
-              placeholder="Mobile number"
+              placeholder={t('Mobile number')}
               placeholderTextColor={colors.textHint}
               style={styles.input}
               maxLength={15}
@@ -305,7 +360,7 @@ export default function LoginScreen({ navigation }: Props) {
             <Icon name="user" size={20} color={colors.textIconGrey} strokeWidth={1.6} />
             <TextInput
               value={email}
-              onChangeText={t => setEmail(t.replace(/\s/g, ''))}
+              onChangeText={v => setEmail(v.replace(/\s/g, ''))}
               onFocus={() => setFocus('id')}
               onBlur={() => {
                 setFocus(null);
@@ -315,7 +370,7 @@ export default function LoginScreen({ navigation }: Props) {
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="email"
-              placeholder="Email address"
+              placeholder={t('Email address')}
               placeholderTextColor={colors.textHint}
               style={[styles.input, { marginLeft: spacing.ms }]}
             />
@@ -323,7 +378,8 @@ export default function LoginScreen({ navigation }: Props) {
         )}
         {idErr ? <FieldError text={idErr} /> : null}
 
-        {/* password + finger-print box (toggles visibility, per the Figma frame) */}
+        {/* password + finger-print box: fingerprint sign-in when it is on for this number, else it toggles the
+            PIN's visibility (the Figma frame) */}
         <View style={styles.pwRow}>
           <View style={[styles.field, styles.pwField, { borderColor: borderFor(pwOk, pwErr, 'pw', password) }]}>
             <Icon name="lock" size={20} color={colors.textIconGrey} strokeWidth={1.6} />
@@ -341,19 +397,31 @@ export default function LoginScreen({ navigation }: Props) {
               autoComplete={mode === 'phone' ? 'off' : 'password'}
               keyboardType={mode === 'phone' ? 'number-pad' : 'default'}
               maxLength={mode === 'phone' ? 6 : undefined}
-              placeholder={mode === 'phone' ? 'Enter your 6-digit PIN' : 'Enter your password'}
+              placeholder={mode === 'phone' ? t('Enter your 6-digit PIN') : t('Enter your password')}
               placeholderTextColor={colors.textHint}
               style={[styles.input, styles.pwInput]}
               onSubmitEditing={onContinue}
             />
           </View>
           <TouchableOpacity
-            style={[styles.pwAction, { borderColor: borderFor(pwOk, pwErr, 'pw', password) }]}
-            onPress={() => setShowPw(v => !v)}>
-            <Icon name="fingerprint" size={24} color={showPw ? colors.primaryStrong : colors.textInput} strokeWidth={1.5} />
+            style={[styles.pwAction, { borderColor: bioReady ? colors.primary : borderFor(pwOk, pwErr, 'pw', password) }, bioReady && styles.pwActionBio]}
+            onPress={bioReady ? fingerprintSignIn : () => setShowPw(v => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={bioReady ? t('Sign in with fingerprint') : showPw ? 'Hide PIN' : 'Show PIN'}>
+            <Icon
+              name="fingerprint"
+              size={24}
+              color={bioReady || showPw ? colors.primaryStrong : colors.textInput}
+              strokeWidth={bioReady ? 1.9 : 1.5}
+            />
           </TouchableOpacity>
         </View>
         {pwErr ? <FieldError text={pwErr} /> : null}
+        {bioReady ? (
+          <TouchableOpacity onPress={fingerprintSignIn} hitSlop={8} accessibilityRole="button">
+            <Text style={styles.bioHint}>{t('Tap the fingerprint to sign in')}</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <View style={styles.metaRow}>
           <TouchableOpacity
@@ -361,10 +429,10 @@ export default function LoginScreen({ navigation }: Props) {
               mode === 'phone'
                 ? // Forgot PIN & Device Rebinding API v2.0 (BaaS /signup/forgot-pin/*): number → Samilgo SMS OTP → new PIN
                   navigation.navigate('ForgotPin')
-                : showAlert('Forgot Password?', 'Password reset is handled by AppO support. Chat with us on WhatsApp or e-mail support@appopay.com.')
+                : showAlert(t('Forgot Password?'), t('Password reset is handled by AppO support. Chat with us on WhatsApp or e-mail support@appopay.com.'))
             }
             hitSlop={8}>
-            <Text style={styles.forgot}>{mode === 'phone' ? 'Forgot PIN?' : 'Forgot Password?'}</Text>
+            <Text style={styles.forgot}>{mode === 'phone' ? t('Forgot PIN?') : t('Forgot Password?')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
@@ -373,11 +441,11 @@ export default function LoginScreen({ navigation }: Props) {
               setPassword('');
             }}
             hitSlop={8}>
-            <Text style={styles.switchId}>{mode === 'email' ? 'Use mobile number' : ''}</Text>
+            <Text style={styles.switchId}>{mode === 'email' ? t('Use mobile number') : ''}</Text>
           </TouchableOpacity>
         </View>
         <PrimaryButton
-          title="Continue"
+          title={t('Continue')}
           variant="signup"
           disabled={!canSubmit}
           loading={loading}
@@ -389,7 +457,7 @@ export default function LoginScreen({ navigation }: Props) {
 
         <TouchableOpacity onPress={() => navigation.navigate('PhoneEntry', { mode: 'signup' })} hitSlop={8}>
           <Text style={styles.rebind}>
-            New to AppO? <Text style={{ color: colors.primary }}>Open an Account</Text>
+            {t('New to AppO?')} <Text style={{ color: colors.primary }}>{t('Open an Account')}</Text>
           </Text>
         </TouchableOpacity>
 
@@ -397,7 +465,7 @@ export default function LoginScreen({ navigation }: Props) {
             (mobile_app_change_device_id) after an SMS OTP. The BaaS password sign-in above is
             unchanged; this only re-binds the SEM/switch device id. */}
         <TouchableOpacity onPress={() => navigation.navigate('PhoneEntry', { mode: 'rebind' })} hitSlop={8}>
-          <Text style={styles.deviceLink}>Using a new phone? <Text style={{ color: colors.primary }}>Rebind this device</Text></Text>
+          <Text style={styles.deviceLink}>{t('Using a new phone?')} <Text style={{ color: colors.primary }}>{t('Rebind this device')}</Text></Text>
         </TouchableOpacity>
 
         <ProcessingDialog visible={!!migrating} message={migrating || ''} />
@@ -414,6 +482,28 @@ export default function LoginScreen({ navigation }: Props) {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/**
+ * Right after a PIN sign-in: offer fingerprint login once per number (a "Not now" is remembered). The PIN stays
+ * in this closure only until the scan encrypts it under the fingerprint-bound key.
+ */
+async function offerFingerprint(cc: string, phone: string, mpin: string) {
+  const [st, saved, declined] = await Promise.all([bio.status(), bio.savedLogin(), bio.wasDeclined(phone)]);
+  if (!st.fingerprint || declined || (saved && saved.cc === cc && saved.phone === phone)) return;
+  showAlert(tr('Use fingerprint next time?'), tr('Sign in with your fingerprint instead of typing your PIN. You can turn this off in Profile.'), [
+    { text: tr('Not now'), style: 'cancel', onPress: () => bio.markDeclined(phone) },
+    {
+      text: tr('Turn on'),
+      onPress: () =>
+        bio.enable(cc, phone, mpin).then(
+          () => showAlert(tr('Fingerprint login is on'), tr('Next time, sign in with your fingerprint.')),
+          (e: any) => {
+            if (e?.code !== 'CANCELLED') showAlert(tr('Fingerprint login'), e?.message || tr('Fingerprint could not be set up.'));
+          },
+        ),
+    },
+  ]);
 }
 
 function clean(s: string) {
@@ -450,6 +540,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surface,
   },
+  pwActionBio: { backgroundColor: colors.surfaceSelected },
+  bioHint: { fontSize: 12.5, fontWeight: '700', color: colors.primary, marginTop: spacing.s, textAlign: 'right' },
 
   errRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: spacing.sm },
   errText: { color: colors.error, fontSize: 12 },

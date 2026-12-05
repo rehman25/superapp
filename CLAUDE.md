@@ -345,6 +345,12 @@ saved to `appo_last_login_v1` (no auto sign-in, like the old app). Consequences:
 longer touches signup; a customer made this way exists on Samilgo only (no BaaS account → `semOnly` session), and
 the old login should accept them (it was the superapp-made customers that failed). `tsc` clean; **not run** — a
 real signup on prod is the user's to drive.
+**No card at signup since 2026-11-01 (user: "request card hatao, bss sign up and kyc").** SignupDetails lost the
+"Do you have an AppO Card?" step, the card fields, Virtual Card Type and Name on Card. Signup is now PIN → KYC →
+details (+ PEP) → `mobile_app_cust_register` → Login, and the register goes out **without** `bin` / `subproduct_id` /
+`product_id` (`name_on_card` falls back to the customer's name) — the shape of Waseem's 2026-09-28 payload. The card
+is requested later: Profile → Request a card (`SamilgoRequestCardScreen`). `registerWithInstCard` stays in
+`signupSlice`, dormant (`hasCard` is always false). Unproven: whether prod register accepts a body with no product.
 
 ## Card flow + payment = the old Kotlin app's, as-is (2026-10-05)
 
@@ -575,6 +581,13 @@ logs out + "Session ended — You may have signed in on another device". Verifie
 from a script → Home refresh → `cust_enq` 500 → one renew 500 → "Session ended" dialog → signed out. The 13-min timer itself is not yet
 watched live.
 
+**NFC setup "keeps failing" (Moe, 2026-11-22) — 1.10.39.** No NFC code changed since 1.10.28 and the APK carries the
+`-release` SDK, so the cause is not known without Moe's dialog text (the "Tap to Pay setup failed" dialog names the step +
+the switch's words). One real gap fixed: the HCE UMPS calls (`UMPS_TYPES` — token_request, token_state_update,
+fetch_umps_hce_card_info, replenish LUK…) never renewed a dead/replaced Samilgo token, because UMPS answers that with a bare
+"Internal Panic Recovered", not a token error. `httpClient.callApiRaw` now treats that panic on a UMPS type as a token refusal
+→ renew once → replay (else "Session ended"). Pay QR already did this in `cards.generateCustomerQr`.
+
 **"All payment flows same as the old app" (user, 2026-10-07)** — standing rule. Known, user-requested departures only:
 Send Money's sender "Change card" (from the old legacy CardToCardActivity), the receiver country picker, the receipt
 design from the client's screenshot, and the shared BackButton.
@@ -654,6 +667,184 @@ All `tsc` clean; none run on a device (all real writes on prod Samilgo except th
 (`umps_cpqrc_generation` creates a real payable code, `mapp_setpin` sets a real PIN) — do not execute them in a
 script; the user drives them on the phone. The Appo NFC tab says tap-to-pay is not available (HCE on hold). The
 WebSocket has no ping (RN exposes none); it reopens on drop. Receipt date/time assume a 14-digit `timeStamp` — unverified.
+
+## Fingerprint login · English/Spanish · Home country chip · NFC "Verify to pay" (2026-10-26)
+
+User: *"yeh karo"* on the list "fingerprint login, language, country chip, NFC PIN/fingerprint". `tsc` clean; native change
+(needs a build); **not device-tested yet**.
+- **Native `AppoDevice`** (`android/.../device/DeviceModule.kt`, registered in `AppoNativePackage`, `androidx.biometric:1.1.0`):
+  `biometricStatus`, `enroll(secret)` / `unlock()` (AES-GCM Keystore key `appo_bio_login_v1`, `setUserAuthenticationRequired`,
+  BIOMETRIC_STRONG, `setInvalidatedByBiometricEnrollment` → `INVALIDATED` drops it), `clear`, `verifyUser` (fingerprint OR the
+  phone's screen lock — STRONG|CREDENTIAL on API 30+, WEAK|CREDENTIAL below), `networkCountry` (TelephonyManager network ISO →
+  SIM ISO, no permission).
+- **Fingerprint login** (`services/biometric.ts`): the Samilgo login always needs the MPIN and its token can't be kept (15 min,
+  killed by renew/new login), so the **MPIN is stored encrypted under the fingerprint key**; a scan returns it and the normal
+  `mobile_app_cust_login` runs. Only `{cc, phone}` in plain storage (`appo_bio_login_meta_v1`). Offered after a typed-PIN sign-in
+  (a "Not now" is remembered per number, `appo_bio_declined_v1`); Login auto-prompts once when it is on for the prefilled number,
+  and the fingerprint box signs in (else it still toggles PIN visibility). Turned off on: new fingerprint enrolled, Forgot PIN
+  (`authBackend.resetPin`), a fingerprint sign-in refused for its PIN, Profile → Fingerprint → Turn off. Profile → Fingerprint (off)
+  asks the 6-digit MPIN then scans — the PIN is **not** verified there (a second login would kill the session token); a wrong one
+  fails once at the next fingerprint sign-in and switches itself off.
+- **Language** (`src/i18n`): `t('English text')` / `useT()`; the English text is the key, `es.ts` holds Spanish; missing key = English.
+  Saved in `appo_lang_v1`, `loadLang()` in RootNavigator. Chip: `LangChip` (Onboarding, AuthHub, every `SignupHeader`) and Profile →
+  Change Language → `LocaleSheet`. **Translated so far:** Onboarding, AuthHub, Login, TermsFooter, bottom tabs, Home (header, wallet
+  actions, services, quick actions, section titles, coming-soon texts), Samilgo Profile tab, NFC verify. Everything else is still
+  English — extend screen by screen (wrap with `t()`, add the key to `es.ts`). Server messages stay as the server sends them.
+- **Home country chip** (top bar, between search and bell: flag + "EN"/"ES") → `LocaleSheet withCountry`: country from the mobile
+  network, else the SIM, else the number's dial code (`i18n/country.ts`); a hand pick is kept (`appo_country_v1`), "Use my location"
+  drops it. Picking an AppO operating country also moves AppO Social (`discoverSlice.setCountry`). The old app had no real GPS.
+- **NFC:** `Hce.OLD_APP_CDCVM = false` again. The NFC tab shows **"Verify to pay"** (fingerprint / screen lock) → `hce.setCardholderVerified(true)`
+  → "Verified · 4:59" countdown (native window 5 min) → a tap answers PASSCODE / MOBILE_APPLICATION exactly like the old app; without
+  it the native rule applies (unlocked secure phone → SCREEN_UNLOCK, else not verified → terminal's own CVM above the floor limit).
+  Logout clears it. **Moe must re-test a real tap with "Verify to pay" first.**
+
+## Home badge · Link Card · AppO Travel (2026-11-01) — in 1.10.31+
+
+- **Home top-right chip = the customer's badge**, not loyalty (user: "wahan badge ana chaiye"): best tier from BaaS
+  `/gamification/profile` badges + XP, tap → `Achievements`. No profile/badge (always so on a Samilgo session — no BaaS
+  user id) → grey medal "My Badge · Start earning". Never an invented tier.
+- **My Cards = cards only** (user: "my card main sirf cards"): "Get more" menus and the header "+" removed. Everything that
+  adds a card moved to **Pay → Cards & More → Link Card** (`LinkCard` route, `screens/app/LinkCardScreen.tsx`, icon
+  `linkFill`): Add Card (Samilgo LinkCardActivity flow / BaaS link) · Add Bank Account (BaaS form; Samilgo session → "coming
+  soon", no Samilgo API) · Request a card (Samilgo `RequestWallet`; BaaS Apply + Virtual Card).
+- **Home services grid = the travel supplier's APIs** (user's list: Hotel, Car, Package, Flight, Cruise, Insurance,
+  Transfer, Ticket, Visa API; Hotel Inventory / PUSH / Payment Process are back-office, no tile): Flights · Hotels · Car
+  Rental · Tour Packages · Cruises · Insurance · Transfers · Tickets · Visa (new icons carFill, suitcaseFill, shipFill,
+  shuttleFill, passportFill). eSIM / Remittance / Games / Lounges / Loyalty / Marketplace / Taxi left the grid.
+- **AppO Travel** — Moe's travel slide's four steps, in the app's design (user 2026-11-01: "jaisa picture main hai … search
+  wali cheez nahi … tab category, select and pay and bill"; an earlier search-form cut was dropped the same day):
+  `Travel {tab}` (ONE service per screen — Moe 2026-11-01 "every service has its own flow", the top tabs and the Explore
+  cards are gone; title = the Home tile's words, hero, that service's items) → `TravelSelect {id}` (photo, "Choose your stay",
+  option radios with price, cancellation policy, Total + Continue) → `TravelPay {id, option}` (Bank card Visa/UnionPay ·
+  AppO account · Other, Confirm payment) → `TravelDone` (check + bill: reference, date, service, option, method, price,
+  total; Share bill = picture via `shareReceiptImage`, Service updates, WhatsApp). All in `screens/app/TravelScreen.tsx`,
+  deep link `appopay://travel/<tab>`. **The catalogue is `data/travel.ts` SAMPLE data** (no supplier API yet): every item
+  shows a "Sample" chip, Confirm payment calls NOTHING, and the bill says "Sample booking complete — no payment was taken"
+  with a "Sample · not charged" pill. Never drop those labels while the data is sample; swap `data/travel.ts` for the
+  supplier's results and wire TravelPay's confirm when the API lands.
+
+## AppO Travel · Hotels on the live booking API (2026-12-02) — in the Hotels module, app's own login
+
+Moon's "Travel Booking API — Frontend Handover" (2026-12-01). Built, undone, then rebuilt the same day on the user's call:
+*"login ap ka apna rahyga … flight and hotel modal … wohi booking bhi chalani hogi"*. The doc is **hotels only** (provider 2),
+so the API lives in the existing **Hotels** tile (`Travel {tab:'hotels'}` renders `HotelSearchScreen`); Flights is wired too (see
+below), the other travel tiles stay sample (`data/travel.ts`). No separate Travel tile, **no separate UAT sign-in**.
+- `services/travel.ts` (all 11 endpoints) + `screens/app/HotelScreens.tsx`: **HotelSearch** (country → city from `/countries`,
+  `/cities/:cc`; check-in chips + nights; rooms / adults / children + ages; calendar button → My bookings) → **HotelResults**
+  (`/hotel-codes/:city` names/stars/address + `/search` in chunks of 100 codes, max 400, cheapest first; photos from
+  `/hotel-details`, 20 codes per call) → **HotelRooms** (gallery, about, facilities, rooms kept in memory —
+  `travel.searchResult`) → **HotelReview** (**prebook** price + policy + rate conditions, one Adult guest per room, email/phone
+  prefilled, "Pay USD X & book" → confirm dialog → `book` `paymentMode:"Wallet"`, `totalFare` = prebook's exactly,
+  `clientReferenceId` APPO-<user>-<ms>) → **HotelBooking** (`booking-detail`, Share as picture, Cancel with the policy) ·
+  **HotelBookings** (`appopay://hotel-bookings`; the phone's own confirmation numbers in `appo_hotel_bookings_v1`, because
+  `bookings-by-date` lists the WHOLE agency's bookings).
+- **Auth = the app's BaaS token** (`baasToken`, from the BAAS_BRIDGE login-sync); `ENV.TRAVEL_BASE_URL: ''` = same host as that
+  login (prod). **⚠️ The module is on UAT only** (prod `Cannot GET /api/v1/travel/providers`, 2026-12-02) → today the screens
+  say "Hotel booking is not available yet" (prod 404) / "not connected to your sign-in" (401, or no BaaS token — a
+  Samilgo-only session). Works the moment Moon deploys `/api/v1/travel` to prod. `Wallet` charges the customer's BaaS AppO
+  USD account.
+- **Read on UAT 2026-12-02 with the doc's test account (search / details / prebook / booking-detail only, NO booking):** every
+  answer is HTTP 200 and the real result is `Status.Code` (200 · 201 no rooms · 400 · 500) — `req()` throws on anything but
+  200; routes are hyphenated (`hotel-codes`, `hotel-details`, `booking-detail`, `bookings-by-date`); `search` has no hotel
+  name; `hotel-details` HotelRating is a number, hotel-codes' "FourStar"; Panama City 345 hotels, 100-code search ~6 s.
+- Unproven: `book`'s success shape (read leniently: `ConfirmationNumber` | `BookResult.ConfirmationNumber`, `wallet`) and
+  children bookings (doc's certification cases 2–7 in progress). `tsc` + eslint clean. A copy of the UAT-sign-in variant is
+  in `docs/archive/travel-hotels-2026-12-02/`.
+- **Flights (same day, user: "what about flight we have already work one flight on appopay-travel").** Not in Moon's handover;
+  read off the travel **web portal** `D:pppay-travel` (React + Vite, hotels live there too; its `api/client.ts` +
+  `pages/travel/TravelService.tsx`) and UAT (GET only): `GET /travel/services` lists 8 services; `GET /travel/flights?from=&to=`
+  (public) → `{success, count, flights:[{id, airline, flight_num, from, to, dep, arr, duration, price, currency, stops}]}` (the
+  server's own inventory — 6 sample flights, PTY↔LIM/MEX/MIA…); `POST /travel/book {service_type, item_id, amount, currency,
+  payment_method:"wallet", traveler_name, traveler_email, traveler_phone, travelers, quantity, travel_date}` **charges the wallet
+  and awards XP server-side** (so the app does NOT call `awardXp` after it); `GET /travel/bookings?service_type=flights`;
+  `POST /travel/bookings/:id/cancel`. Prod: all `Cannot GET`. App: `screens/app/FlightScreens.tsx` — `Travel {tab:'flights'}`
+  → **FlightSearch** (from/to IATA optional, date chips, travelers 1–9) → **FlightResults** (cheapest first) → **FlightReview**
+  (fare × travelers, lead traveler + contact, confirm dialog → book) → **FlightDone** (reference, status, XP, Share); My bookings
+  got **Hotels | Flights** tabs (`HotelBookings {tab}`), flights with Cancel. Shared UI is exported from `HotelScreens.tsx`
+  (`TravelBar`, `travelStyles`, …). The web portal's other 5 services (cars, transfers, cruises, packages, insurance, visa) use the
+  same `/travel/:service` + `/travel/book` and can follow the same pattern; they are still the app's sample flow.
+
+## BaaS + Samilgo side by side at login — `ENV.BAAS_BRIDGE` (2026-11-03) — in 1.10.34
+
+User: *"kya hum baas aur samelgo dono ki login api sath send kar sakhty hain taky do token main phir dono system alag alag use
+kar paye"*. A stopgap until Moe's `/auth/samilgo-exchange` (404 on prod 2026-11-03) exists.
+- `authSlice.signInWithMpin({mobile, mpin, cc})`: with `BAAS_BRIDGE` it first runs `portalAuth.signInWithPin` = BaaS
+  `/signup/login-sync {phone, country_code, pin}` (12 s cap), **then** `mobile_app_cust_login` — BaaS first because Samilgo
+  kills older tokens on every sign-in, in case login-sync logs in to Samilgo behind the scenes. A BaaS token is stored by
+  `finishLogin` (`baasToken.set`), then `loadSession({user})` fills /me, /accounts, loyalty. A BaaS refusal, 2FA or timeout
+  never blocks the sign-in (`auth.baasError`); a failed Samilgo login signs BaaS out again (no half session).
+- State: `auth.semOnly` stays true (cards / payments / Samilgo screens unchanged); new `auth.baasLinked` turns the BaaS parts
+  back on: Account (Your Accounts + Linked Wallets + refresh), Home refresh (`loadSession`), Link Card → Add Bank Account
+  (BaaS form). Open Account checks `baasToken.get()` directly. Logout clears both.
+- **Works only for a customer who is on BaaS with the SAME PIN** (check-phone 2026-11-03: the user's `+92 3002522885` and
+  Moe's `+507 63516303` both exist on BaaS). Old-app signups have no BaaS user → login-sync 404 → Samilgo-only as before.
+  A wrong BaaS PIN counts as a failed BaaS attempt. Not device-tested. `scratchpad/baas_pin_check.py` tests login-sync alone.
+- Known gap: if the 12 s cap fires and login-sync answers later, the token is still stored but `baasLinked` stays false.
+
+## Onboarding + Welcome redesigned (2026-11-14) — not in any release yet
+
+User sent two client mocks ("redesign the old screen in to new", then "font bhi wohi use kar", then "advance and acha bana k
+dikhao isi screen per"). Followed closely (they are the app's own new look, not a third-party replica):
+- **Onboarding** (`OnboardingScreen`): Super App emblem + language · "CONNECTED QR PAYMENTS" · the map / payment-network art with
+  the robot holding a QR (`assets/images/onboarding_qr_networks.webp`, cut from the mock, edges faded to white) · "One app. More
+  ways to pay." · pitch · scan/network/wallet strip · availability note · dots · Next. Art sized from the screen height.
+- **Welcome** (`AuthHubScreen`): blue radial-gradient top (white status-bar icons while focused) · back | emblem "Super App" ·
+  language · "Your money. More possibilities." · pitch · "Bank. Pay. QR. Grow." pill · globe/robot/Visa+UnionPay art
+  (`welcome_cards_robot.webp`, edges feathered to transparent) · white sheet: title, pitch, Create new wallet (filled, wallet
+  icon), I already have a wallet (outline), secure note, Privacy | Terms.
+- **Font = Montserrat** on these two screens only (`theme.montserrat.*`; static TTFs in `android/app/src/main/assets/fonts`;
+  family per weight, no `fontWeight`). The rest of the app is still the system font. iOS needs the fonts in Info.plist later.
+- **Motion** (`components/motion.tsx`, native driver, off under the OS "remove animations" setting): staggered `FadeUp`
+  entrance, `Float` hover on both arts, `PulseRing` pings on the onboarding map pins + the QR, `Twinkle` lights on the welcome
+  globe, the sheet rises last, `PressableScale` on the welcome buttons.
+
+## iOS build-ready + clean copy for Moe (2026-11-14)
+
+User: Moe will have someone build iOS — "phely ios build k liye ready kardo … project copy karo wahan AI k cheezain hatana".
+Done in THIS repo (not built — there is no Mac here; nothing proves it compiles until someone runs it on Xcode):
+- `ios/AppoPay.xcodeproj`: bundle id `com.stuffrs.superapp`, 1.10.36 / 77, iOS **15.5** (ML Kit barcode 8.0 needs it), iPhone
+  only (`TARGETED_DEVICE_FAMILY = 1`), Montserrat TTFs in `ios/AppoPay/Fonts` + `UIAppFonts` (PostScript names = file names, so
+  `montserrat.*` works unchanged), repo `web/` as a folder reference (bundled H5 pages), 1024 AppIcon cut from the Android
+  adaptive icon, LaunchScreen text "SuperApp".
+- `Info.plist`: display name SuperApp, `appopay://` URL type, camera / mic / photos / Face ID strings, `ITSAppUsesNonExemptEncryption
+  false`, light mode only. No push background mode / entitlement (a personal team cannot sign push; README says how to add it).
+- `Podfile`: `platform :ios, '15.5'`, `use_frameworks! :linkage => :static` + `$RNFirebaseAsStaticFramework = true`, pods forced to 15.5.
+- `AppDelegate.swift`: `FirebaseApp.configure()` only when `GoogleService-Info.plist` exists; `RCTLinkingManager` for deep links.
+- JS: `WebAppScreen` loads `file://<MainBundleDir>/web/…` on iOS (`allowingReadAccessToURL`, `.app/web/` allowed inside);
+  `qrExport.downloadQr` on iOS → share sheet. HCE / AppoDevice / QrPrint are already null-safe on iOS (unavailable / text fallback).
+- **Clean copy: `D:\AppoPay-SuperApp` + `D:\AppoPay-SuperApp.zip` (15 MB)** — no `.git`, CLAUDE.md, docs, logs, APKs, release
+  keystore / keystore.properties, node_modules; **every code comment stripped** (TS via the TS AST, proven token-identical to this
+  repo for all 191 TS/JS files + both H5 pages' scripts; Kotlin/gradle/xml diffs are deletions only), new README with iOS steps.
+  Scripts: `scratchpad/strip_comments.js`, `same_code.js`. Re-make the copy the same way after future changes.
+
+## Loyalty XP after every payment — Moe's "Loyalty Integration (Mobile App) Option 2" (2026-11-20) — not in a release yet
+
+User: *"moe just saying to integrate that apis so implement that"* (questions to Moe parked). `services/loyalty.ts`:
+`awardXp({transactionId, amount, currency, paymentType, merchantName})` → **`POST /api/v1/loyalty/award`** (BaaS Bearer) —
+fire-and-forget, never blocks a payment, one retry after 5 s on network/5xx only, skipped with no BaaS token or no transaction id;
+success → toast "+N XP earned! Total: …", `tier_changed` → "🎉 Tier upgrade!" dialog, then `refreshLoyalty()` = **`GET
+/api/v1/loyalty/balance`** → `session.setLoyalty` (new reducer). `portal.marketing.userLoyalty` (session load) now reads
+`/loyalty/balance` first, the old `/marketing/loyalty/user/{id}` as fallback. Wired (success only):
+- Send Money / card-to-card (`SamilgoTransferScreen`) → `transfer`, id = `txn_info.req_id` else `rrn`.
+- Scan merchant QR (`SamilgoMerchantPayScreen`, all three paths) → `qr_payment`, id = `msgInfo.msgID` else `txn_info.req_id` else RRN.
+- UnionPay H5 (`SamilgoMerchantWebScreen`) → `qr_payment`, id = `msgInfo.msgID` else RRN, amount = `trxInfo.trxAmt` (as the receipt).
+- Pay QR/NFC accept approved (`SamilgoPayScreen`) → `card_payment`, id = `msgInfo.msgID` else RRN else timeStamp.
+- BaaS QR pay (`PayMerchantScreen`) → `qr_payment`, BaaS transfer (`TransferAmountScreen`) → `transfer`; id = the response's
+  transaction_id / transaction.id / reference / id. These **replace** the old `/gamification/track` calls there (no double XP).
+- Marketplace paid order (`OrderPlaced`, `TrackOrder` with a per-screen guard) → `marketplace_purchase`, id `MKT-<order_number>`.
+Daily login + KYC still go to `/gamification/track` (xpTracker). **Works only with a BaaS token** (BAAS_BRIDGE login-sync);
+a Samilgo-only session awards nothing. Untested live (prod writes); not confirmed deployed on prod. Open for Moe: which Samilgo id
+is the `transaction_id`, topup (no screen), referral/KYC/daily via award?, and that BaaS cannot verify a reported payment.
+
+## Receipt Share = the picture of the receipt (2026-10-30)
+
+Moe: *"change the receipt to the same receipt you see when you generate the transaction"* — he had received the Send Money
+Share text ("Sent · USD 3,000.00 to … · Txn … · Ref …"). `PaymentReceipt` now takes `shareText` (not `onShare`) and its Share
+sends a **PNG of the receipt block** (status, panel, barcode — the `shotRef` view, `collapsable={false}`) via
+`utils/shareReceipt.ts` → native `QrPrint.shareView(tag, title, text)` (draws the view on white into `cache/receipts/`, shares
+it through `ReceiptFileProvider` / `${applicationId}.receipts`, `res/xml/receipt_paths.xml`), **no caption** (Moe asked why text sat under the receipt — removed same day); falls back to
+the text alone. All four receipts use it: Send Money, merchant QR pay, Pay (CPQRC/NFC), statement/Pre-Auth. Kotlin compiles;
+not device-tested; native change → next build.
 
 ## Environments / backends (`src/config/env.ts`)
 
@@ -1028,6 +1219,11 @@ successful fetch). All three endpoints are public on prod. `prefetchCatalog()` r
   **Open an Account no longer shows the institution list (user 2026-10-05: "remove this list")** — Country →
   Account Type → deposit → Open Account; the country's first partner institution is picked silently because
   `POST /institutions/{code}/open-account` needs a code. The "No institutions available" line stays.
+  **No bank list — AppO only (Moe 2026-11-03: "no list of the bank, only AppO bank, only the logo of AppO … they already
+  removed it").** A list restored the same day by mistake was taken out again. The screen shows ONE fixed "AppO Financial"
+  card (AppO logo + the partner's currency); the partner code is still picked silently — Peru → **`ligope` (Ligo.pe)**, other
+  countries their first partner. **Never show the partner banks again.** With no BaaS token (a Mobile PIN / Samilgo session) Submit says
+  it is "being connected" instead of firing a call that can only 401 — it needs the BaaS↔Samilgo exchange.
 - **Currencies** `GET /api/v1/marketplace/currencies` (active: USD EUR PAB PEN CNY; USD moved first)
   → `useCurrencies().codes` in `InvoicesScreen` and `B2BScreen` (were a fixed USD/PEN/BRL).
 
@@ -2575,7 +2771,12 @@ Back from OrderPlaced returns to Marketplace, not the cart. TrackOrder polls
 `marketplace.order(id)` every 20s and shows an honest pending-payment state when payment capture
 isn't actually available on UAT.
 
-## Splash — the old app's two-robot entrance (2026-10-05)
+## Splash — the old app's two-robot entrance (2026-10-05) — REMOVED 2026-11-17
+
+**Removed (user: "the old 2 slides in the app, keep the new one only").** `screens/SplashScreen.tsx`, `robot2.webp` and
+`splash_corner.webp` are deleted; `RootNavigator` shows a plain white View while the session restores, then Onboarding (the
+new design) or Home. The text below is history.
+
 
 User: *"old app main jis traha splash screen per robots arahay hain waisy karo"*. `screens/SplashScreen.tsx`
 replays `SplashActivity1.startRobotAnimation()` from the Kotlin app with RN `Animated`
@@ -2606,7 +2807,61 @@ sheet, 3:2 art box so its feet touch it) were re-laid out the same day at the us
   `android/app/src/main/res/values/strings.xml` `app_name` + `app.json` `displayName`. The
   `applicationId` stays `com.appopay` (changing it breaks installs/adb — see top of this file).
 - `android/app/build.gradle`: `applicationId "com.stuffrs.superapp"`. Current version:
-  **versionCode 69 / versionName "1.10.28"** (2026-10-22 — Home services grid replaced (user 2026-10-20): Flights, Hotels,
+  **versionCode 81 / versionName "1.10.40"** (2026-12-02 — Hotels + Flights on the travel API (`/api/v1/travel/*`, app login; UAT-only today, so "not available yet" until prod), My bookings with Hotels | Flights. `SuperApp-1.10.40-{arm64,universal}.apk` (1.10.39 removed), arm64 44.3 MB / universal 107.5 MB. Verified: v2 SHA-256 `ac199518…120650`, 81 / 1.10.40, not debuggable, dex 1–2, bundle 0 `[API]` / "Debug console" / `console.log` / `Alert.alert`, bangcle + 39 web files.) 80/1.10.39 (2026-11-22 — 1.10.38 + HCE UMPS calls renew the Samilgo token on "Internal Panic Recovered" (Moe: NFC setup failing)). 79/1.10.38 (2026-11-20 — old two-robot splash removed (app opens straight on the new
+  Onboarding), Moe's loyalty XP (`services/loyalty.ts`, award after every successful payment + `/loyalty/balance`), and the
+  **on-device debug console deleted from the code** (user: "debug console hata do app sy"): `components/DebugConsole.tsx`,
+  `utils/devLog.ts`, `ENV.DEV_CONSOLE`, `SHOW_DEV_CONSOLE`, the BaaS `[API]` interceptor and `httpClient.logSem` are gone —
+  a debug build has no API trace any more either. Emulator 2026-11-20 (test build, user's +92 login): login-sync 200 +
+  cust_login 200, **`GET /api/v1/loyalty/balance` → 404 "Cannot GET" on prod** (route not deployed; app fell back to
+  `/marketing/loyalty/user`, Bronze 0 pts) — award will 404 on prod too until Moe deploys. `SuperApp-1.10.38-{arm64,universal}
+  .apk` (1.10.37 removed), arm64 44.2 MB / universal 107.4 MB. Verified after `GRADLE EXIT: 0`: v2 SHA-256 `ac199518…120650`,
+  79 / 1.10.38, dex 1–2, bundle 0 `[API]` / "Debug console" / `console.log` / `Alert.alert` / `robot2`, loyalty routes present,
+  bangcle + 39 web files + 5 fonts.)
+  78/1.10.37 (2026-11-15 — Onboarding + Welcome redesign (Montserrat, motion) and the iOS JS
+  tweaks (WebAppScreen bundled path, qrExport share sheet); iOS project bumped to the same 1.10.37 / 78. `SuperApp-1.10.37-{arm64,
+  universal}.apk` (1.10.36 removed), arm64 44.4 MB / universal 107.5 MB. Verified after `GRADLE EXIT: 0`: v2 SHA-256
+  `ac199518…120650`, 78 / 1.10.37, dex 1–2, `DEV_CONSOLE` false (the one `[API] SEM` string is logSem's, behind SHOW_DEV_CONSOLE),
+  0 `console.log`/`Alert.alert`, 5 Montserrat TTFs, bangcle + 39 web files. Not device-tested.)
+  77/1.10.36 (2026-11-07 — 1.10.35 with the **debug console OFF** again (`DEV_CONSOLE: false`;
+  checked on the emulator: no `</>` bubble, 0 `[API]` lines at start-up) + Loyalty/offers say "not connected to your sign-in yet"
+  instead of a raw 401 "No token". `SuperApp-1.10.36-{arm64,universal}.apk` (1.10.35 removed); v2 SHA-256 `ac199518…120650`,
+  77 / 1.10.36, dex 1–2, bangcle + 39 web files.)
+  76/1.10.35 (2026-11-07 — **debug console ON in release** (`ENV.DEV_CONSOLE` / `SHOW_DEV_CONSOLE`,
+  `</>` bubble + `[API]`/SEM logs, secrets masked — set false before a customer release), Home chip second line = loyalty points
+  (`loyalty.points_balance`, tap → Loyalty), BaaS bridge keeps a late login-sync answer + Home toast with BaaS's reason, Home name
+  falls back to the Samilgo `cust_name`. `SuperApp-1.10.35-{arm64,universal}.apk` (1.10.34 removed); v2 SHA-256 `ac199518…120650`,
+  76 / 1.10.35, dex 1–2, 39 web files. **User 2026-11-07: "next time build main debugger nahi bhejna" — `DEV_CONSOLE` is false
+  again; never ship a build with it on unless asked.** Emulator proof the same day, the user's +92 login: `login-sync` 200 (BaaS
+  token, user 15bfee62…) → `mobile_app_cust_login` 200 → `/me`, `/accounts`, `/cards`, loyalty 200 with the BaaS token →
+  `cust_enq` 200 with the Samilgo token → Open Account (ligope) reached BaaS → 403 "KYC required" (BaaS KYC pending). Moe's +507
+  phone: every BaaS call 401 "No token" — his login-sync did not give a token (BaaS PIN not set / different).)
+  75/1.10.34 (2026-11-03 — Open Account = AppO only again (no partner list; Peru → Ligo behind
+  the scenes) + BaaS + Samilgo side by side at login (`ENV.BAAS_BRIDGE`, login-sync first). `SuperApp-1.10.34-{arm64,universal}.apk`
+  (1.10.33 removed — it carried the bank list by mistake); v2 SHA-256 `ac199518…120650`, 75 / 1.10.34, dex 1–2, bundle 0
+  `[API]`/`console.log`/`Alert.alert`, bangcle + 39 web files. Not device-tested.)
+  74/1.10.33 (2026-11-03 — 1.10.32 + Open Account bank list back, Peru preselects Ligo.pe,
+  honest "being connected" when there is no BaaS token. `SuperApp-1.10.33-{arm64,universal}.apk` (1.10.32 removed); v2 SHA-256
+  `ac199518…120650`, 74 / 1.10.33, dex 1–2, bundle 0 `[API]`/`console.log`/`Alert.alert`, bangcle + 39 web files.)
+  73/1.10.32 (2026-11-01 — 1.10.31 + AppO Travel as one screen per service (Moe: no top
+  tabs, "every service has its own flow"). `SuperApp-1.10.32-{arm64,universal}.apk` (1.10.31 removed); v2 SHA-256
+  `ac199518…120650`, 73 / 1.10.32, dex 1–2, bundle 0 `[API]`/`console.log`/`Alert.alert`, bangcle + 39 web files.)
+  72/1.10.31 (2026-11-01 — Home badge chip, Pay → Link Card (My Cards = cards only), Home
+  travel grid + AppO Travel Discover → Select → Pay → Bill on SAMPLE data (bill back = `popTo('Travel')`), signup without
+  the card step, receipt Share as a picture with no caption. `SuperApp-1.10.31-{arm64,universal}.apk` (1.10.30 removed), arm64
+  43.3 MB / universal 106.4 MB. Verified after `GRADLE EXIT: 0`: v2 SHA-256 `ac199518…120650`, 72 / 1.10.31, dex 1–2, bundle 0
+  `[API]`/`console.log`/`Alert.alert`, bangcle lib + 39 web files. Not device-tested end to end.)
+  71/1.10.30 (2026-10-30 — receipt Share sends the receipt as a picture (`QrPrint.shareView`
+  + `ReceiptFileProvider`), on top of 1.10.29. `SuperApp-1.10.30-{arm64,universal}.apk` (1.10.29 removed), arm64 43.2 MB /
+  universal 106.4 MB. Verified after `GRADLE EXIT: 0`: v2 SHA-256 `ac199518…120650`, 71 / 1.10.30, dex 1–2, bundle 0
+  `[API]`/`console.log`/`Alert.alert`, `shareView` in bundle + dex, provider `com.stuffrs.superapp.receipts` in the manifest,
+  bangcle lib + 39 web files. Image share not device-tested.)
+  70/1.10.29 (2026-10-26 — fingerprint login (native `AppoDevice`), English/Spanish
+  (`src/i18n`, Welcome/Login/tabs/Home/Profile translated), Home country chip, NFC "Verify to pay" with `OLD_APP_CDCVM = false`,
+  Request a card blocked while the default card is Inactive, card errors as dialogs, `mapp_setpin` device_info "NA".
+  `SuperApp-1.10.29-{arm64,universal}.apk` (1.10.28 removed), arm64 43.2 MB / universal 106.4 MB. Verified after `GRADLE EXIT: 0`:
+  v2 SHA-256 `ac199518…120650`, 70 / 1.10.29, dex 1–2, bundle 0 `[API]`/`console.log`/`Alert.alert`, `AppoDevice` +
+  `BiometricPrompt` in the dex, Spanish strings in the bundle, bangcle lib + 39 web files. Fingerprint / NFC verify not device-tested.)
+  69/1.10.28 (2026-10-22 — Home services grid replaced (user 2026-10-20): Flights, Hotels,
   eSIM, Remittance, Insurance, Games, Airport Lounges, Loyalty, Marketplace, Taxi & Ride (`HOME_SERVICES` in HomeScreen;
   Flights/Hotels/eSIM/Remittance/Games/Lounges = "coming soon" alert, Insurance/Taxi → MarketCategory, Loyalty, Marketplace);
   new solid icons `simFill`, `remitFill`, `loungeFill`. `SuperApp-1.10.28-{arm64,universal}.apk` (1.10.27 removed). Verified

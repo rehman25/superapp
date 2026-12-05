@@ -3,7 +3,7 @@
 // payment state and the driver when one is assigned.
 // Live: GET /marketplace/orders/:id, re-read every 20 s while the screen is open (pull to refresh too).
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -13,8 +13,7 @@ import { RoundButton } from '../../components/market';
 import { colors, radii, spacing } from '../../theme';
 import { marketplace, money2, MpOrder, storeName, storeThumb, TRACK_STEPS, trackIndex } from '../../services/marketplace';
 import type { AppStackParamList } from '../../navigation/types';
-import { useAppSelector } from '../../store';
-import { trackXp } from '../../services/xpTracker';
+import { awardXp } from '../../services/loyalty';
 import BackButton from '../../components/BackButton';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'TrackOrder'>;
@@ -38,12 +37,17 @@ export default function TrackOrderScreen({ navigation, route }: Props) {
   const [order, setOrder] = useState<MpOrder | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const userId = useAppSelector(s => s.session.user?.id);
+  /** orders already reported on this screen — the 20 s poll must not report the same order again */
+  const awarded = useRef(new Set<string>());
 
-  // AppO Rewards: marketplace XP once the order is really paid — never for a pending order.
+  // loyalty XP once the order is really paid — never for a pending order (BaaS also refuses a repeat)
   useEffect(() => {
-    if (order?.payment_status === 'paid') trackXp(userId, 'marketplace', Number(order.total), `order_${order.id}`);
-  }, [order?.payment_status, order?.id, order?.total, userId]);
+    if (order?.payment_status !== 'paid') return;
+    const txn = `MKT-${order.order_number || order.id}`;
+    if (awarded.current.has(txn)) return;
+    awarded.current.add(txn);
+    awardXp({ transactionId: txn, amount: order.total, currency: (order as any).currency, paymentType: 'marketplace_purchase', merchantName: (order as any).merchant_name });
+  }, [order]);
 
   const load = useCallback(
     async (quiet = false) => {

@@ -95,6 +95,9 @@ const sessionSlice = createSlice({
     setWallets(state, action: PayloadAction<Wallet[]>) {
       state.wallets = action.payload;
     },
+    setLoyalty(state, action: PayloadAction<Loyalty | null>) {
+      state.loyalty = action.payload ? ({ ...(state.loyalty || {}), ...action.payload } as Loyalty) : null;
+    },
     clearSession() {
       return initialState;
     },
@@ -116,7 +119,7 @@ const sessionSlice = createSlice({
   },
 });
 
-export const { setUser, setAccounts, setCards, setVisaCards, setWallets, clearSession } = sessionSlice.actions;
+export const { setUser, setAccounts, setCards, setVisaCards, setWallets, setLoyalty, clearSession } = sessionSlice.actions;
 export default sessionSlice.reducer;
 
 /* --------------------------------------------------------------- selectors */

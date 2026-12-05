@@ -4,19 +4,21 @@
 // { account_type, initial_deposit }.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import BackButton from '../../components/BackButton';
 import Icon from '../../components/Icon';
 import PrimaryButton from '../../components/PrimaryButton';
 import { colors, radii, spacing } from '../../theme';
-import { useAppDispatch } from '../../store';
 import { loadSession } from '../../store/sessionSlice';
 import { countriesOf, portal } from '../../services/portalApi';
 import { useBanks } from '../../services/catalog';
 import type { AppStackParamList } from '../../navigation/types';
 import { showAlert } from '../../components/AppModal';
+import { images } from '../../assets';
+import { baasToken } from '../../api/baas';
+import { useAppDispatch, useAppSelector } from '../../store';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'OpenAccount'>;
 // Savings · Checking · Business (user 2026-10-10); the value goes to open-account as `account_type`
@@ -54,15 +56,30 @@ export default function OpenAccountScreen({ navigation }: Props) {
     [allBanks, country],
   );
 
-  // a new country picks its first bank
+  // the partner behind the AppO account (never shown): Ligo.pe for Peru (Moe 2026-11-03: "the integration with Ligo"),
+  // else the country's first partner
   useEffect(() => {
-    setInstitution(institutions[0]?.code ?? '');
-  }, [institutions]);
+    const preferred = country === 'PE' ? institutions.find(i => i.code === 'ligope') : undefined;
+    setInstitution((preferred || institutions[0])?.code ?? '');
+  }, [institutions, country]);
 
   const selected = institutions.find(i => i.code === institution);
 
+  const semOnly = useAppSelector(st => st.auth.semOnly);
+
   async function submit() {
     if (!institution) return;
+    // Open Account is a BaaS call; a Mobile PIN (Samilgo) sign-in carries no BaaS token until the BaaS <-> Samilgo
+    // exchange is live, so say so instead of sending a request that can only answer 401 "No token"
+    if (!baasToken.get()) {
+      showAlert(
+        'Open an Account',
+        semOnly
+          ? 'Opening a bank account is being connected to your Mobile PIN sign-in. It will be available here soon.'
+          : 'Please sign in again to open an account.',
+      );
+      return;
+    }
     setBusy(true);
     try {
       const r: any = await portal.openAccount(institution, type, parseFloat(deposit) || 0);
@@ -105,8 +122,25 @@ export default function OpenAccountScreen({ navigation }: Props) {
           </View>
         )}
 
-        {/* The partner-bank list is not shown (user 2026-10-05: "remove this list"); the account is opened with
-            the country's first partner institution, which POST /institutions/{code}/open-account needs. */}
+        {/* Bank = AppO only. Moe 2026-11-03: "no list of the bank, only AppO bank, only the logo of AppO" — the partner list
+            was removed on 2026-10-05 and briefly restored by mistake. The partner institution that
+            POST /institutions/{code}/open-account needs is still picked behind the scenes (Peru → Ligo.pe, else the
+            country's first partner) and never shown. */}
+        {institutions.length > 0 ? (
+          <>
+            <Text style={styles.label}>Bank</Text>
+            <View style={[styles.inst, styles.instOn]}>
+              <View style={styles.appoIcon}>
+                <Image source={images.logo} style={styles.appoLogo} resizeMode="contain" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.instName} numberOfLines={1}>AppO Financial</Text>
+                <Text style={styles.instMeta} numberOfLines={1}>{selected?.currency ? `${selected.currency} account` : 'Your AppO account'}</Text>
+              </View>
+              <Icon name="check" size={18} color={colors.primary} strokeWidth={2.6} />
+            </View>
+          </>
+        ) : null}
         {!loadingC && institutions.length === 0 ? <Text style={styles.empty}>No institutions available in this country yet.</Text> : null}
 
         <Text style={styles.label}>Account Type</Text>
@@ -154,6 +188,8 @@ const styles = StyleSheet.create({
   instLogo: { width: 30, height: 30, borderRadius: 6 },
   instName: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   instMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  appoIcon: { width: 76, height: 38, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderSubtle, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  appoLogo: { width: 66, height: 30 },
   segment: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radii.pillWide, padding: 4 },
   segItem: { flex: 1, height: 40, borderRadius: radii.pillWide, alignItems: 'center', justifyContent: 'center' },
   segItemOn: { backgroundColor: colors.primary },

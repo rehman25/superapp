@@ -40,6 +40,11 @@ export const ENV = {
   BAAS_BASE_URL: 'https://baas.appofinancial.com', // PROD
   BAAS_BASE_URL_UAT: 'https://baas.appopay.com',
   BAAS_BASE_URL_PROD: 'https://baas.appofinancial.com',
+  // Hotel booking (Moon's "Travel Booking API — Frontend Handover", 2026-12-01) runs on the app's OWN login (user
+  // 2026-12-02: "login ap ka apna rahyga"), so it goes to the same host as that login: '' = BAAS_BASE_URL. Today the
+  // module is mounted on UAT only (prod: "Cannot GET /api/v1/travel/providers") → the hotel screens say "not available
+  // yet" until Moon deploys it to prod. Pointing this at UAT would not help: a prod token is refused there (401).
+  TRAVEL_BASE_URL: 'https://baas.appopay.com', // UAT — travel is mounted only there (user 2026-12-02: "https://baas.appopay.com/api/v1/travel is url per travel ki api kaam kar rahi hai")
   // true → login/register/accounts/money/QR/cards/marketing go to BaaS; the SEM gateway
   // (API_BASE_URL) stays only for what the document routes through the switch and does not
   // expose on BaaS (send/verify OTP, Didit eKYC session/status, forgot MPIN).
@@ -122,6 +127,13 @@ export const ENV = {
   // rebind/* (v7) — no other change needed. A Samilgo sign-in yields a SEM token only, so the
   // BaaS-backed screens stay empty (`authState.semOnly`) — the known cost of this flow.
   LOGIN_REBIND_BACKEND: 'old-app' as 'old-app' | 'baas',
+  // BaaS + Samilgo side by side (user 2026-11-03: "baas aur semalgo dono ki login api sath send … do token … dono system
+  // alag alag use"). With the Samilgo (Mobile PIN) login, the same mobile + PIN also go to BaaS `/signup/login-sync`
+  // FIRST, then `mobile_app_cust_login` (Samilgo kills older tokens on every sign-in, so its token must be the newest).
+  // A BaaS token, when it comes, is kept next to the Samilgo one: cards / payments stay on Samilgo, bank account /
+  // Open Account / Social / loyalty use BaaS. A BaaS refusal never blocks the sign-in. Until Moe's
+  // /auth/samilgo-exchange exists this only works for a customer who is on BaaS with the SAME PIN. false = Samilgo only.
+  BAAS_BRIDGE: true,
   // Signup + KYC (2026-10-09, user: "signup aur kyc bhi old app jaisa karo") — 'old-app' runs the live
   // Kotlin app's signup straight on the Samilgo gateway (OLD_APP_BASE_URL): cust_validation → send_otp
   // (SMS) → verify_otp → PIN → Didit (mobile_app_get_didit_session / _verification_status) → details +
@@ -184,11 +196,6 @@ export const ENV = {
 
   // Network
   REQUEST_TIMEOUT_MS: 30000,
-
-  // (was DEV_CONSOLE) The on-device console and the `[API]` logs are back on plain `__DEV__`, which
-  // Metro inlines — so a release bundle contains none of that code at all. It only works because
-  // debug builds load from Metro again; if `debuggableVariants = []` is ever reintroduced, `__DEV__`
-  // goes false in the debug APK too and a runtime flag has to come back.
 
   // Dev conveniences (reference app ships a hardcoded OTP test-bypass).
   OTP_TEST_BYPASS: '123456',

@@ -28,7 +28,7 @@ import { useAppDispatch, useAppSelector } from '../../store';
 import { loadSemProfile } from '../../store/authSlice';
 import { clearPan } from '../../services/cards';
 import { CardProduct, requestWalletCard, walletProducts } from '../../services/linkCard';
-import { defaultCard, isDefaultCard } from '../../services/superapp';
+import { defaultCard, isDefaultCard, isInactive } from '../../services/superapp';
 import type { AppStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'RequestWallet'>;
@@ -71,6 +71,12 @@ export default function SamilgoRequestCardScreen({ navigation }: Props) {
     }
     if (!card) {
       showAlert('Error', 'Default card not found');
+      return;
+    }
+    // the fee is paid from the default card and checked with its transaction PIN: an Inactive card has no PIN yet,
+    // so the switch would refuse the request. Say so before the fee / PIN steps.
+    if (isInactive(card)) {
+      showAlert('Card Inactive', 'Your default card is inactive. Please activate it (set its transaction PIN) from Home or My Cards, then request a new card.');
       return;
     }
     setFeeOpen(true);

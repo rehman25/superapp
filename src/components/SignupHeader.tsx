@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import BackButton from './BackButton';
 import LangChip from './LangChip';
 import { colors, spacing } from '../theme';
+import { useT } from '../i18n';
 
 interface Props {
   onBack?: () => void;
@@ -41,11 +42,12 @@ const styles = StyleSheet.create({
 
 /** Footer used on every signup frame. */
 export function TermsFooter({ onTerms, onPrivacy }: { onTerms?: () => void; onPrivacy?: () => void }) {
+  const t = useT();
   return (
     <Text style={footer.text}>
-      By continuing, you accept our{' '}
-      <Text style={footer.link} onPress={onTerms}>Terms</Text> and{' '}
-      <Text style={footer.link} onPress={onPrivacy}>Privacy Policy</Text>.
+      {t('By continuing, you accept our')}{' '}
+      <Text style={footer.link} onPress={onTerms}>{t('Terms')}</Text> {t('and')}{' '}
+      <Text style={footer.link} onPress={onPrivacy}>{t('Privacy Policy')}</Text>.
     </Text>
   );
 }

@@ -34,12 +34,13 @@ object Hce {
   /**
    * Tap-time CDCVM exactly like the old app (always verified). See [cdcvm].
    *
-   * TRUE since 2026-10-09 (user: "kardeo always verified") — FOR TESTING Moe's terminal `err(99)`: the old app
-   * always answers CDCVMResult(true, PASSCODE, MOBILE_APPLICATION). Risk accepted for the test: a lost phone can
-   * tap above the no-CVM floor limit, even from the lock screen. Before a customer release, move to an in-app
-   * card PIN on the NFC tab that calls markCardholderVerified() (same PASSCODE/MOBILE_APPLICATION signal, 5 min).
+   * Was TRUE 2026-10-09 → 2026-10-26 (user: "kardeo always verified"), to test Moe's terminal `err(99)` — which
+   * turned out to be the -pm SDK's test key, not CDCVM. FALSE since 2026-10-26: the NFC tab now has
+   * "Verify to pay" (fingerprint or the phone's screen lock → markCardholderVerified), which gives the terminal
+   * the same PASSCODE / MOBILE_APPLICATION answer for 5 minutes, so a verified tap looks exactly like the old
+   * app's; a lost phone can no longer tap above the floor limit. Flip back to true only to rule CDCVM out again.
    */
-  const val OLD_APP_CDCVM = true
+  const val OLD_APP_CDCVM = false
 
   /**
    * How long an in-app PIN / biometric check counts as cardholder verification for a tap. Matches

@@ -8,12 +8,14 @@ import * as portalAuth from '../services/portalAuth';
 import * as auth from '../services/authService';
 import * as superapp from '../services/superapp';
 import * as backend from '../services/authBackend';
+import * as hce from '../services/hce';
 import type { Pending2fa } from '../services/portalAuth';
 import type { PortalUser } from '../services/portalApi';
 import { clearSession, loadSession, setUser } from './sessionSlice';
 import { setAuthToken } from '../api/httpClient';
 import { keyStore } from '../security/keyStore';
 import type { CustomerProfile } from '../api/types';
+import { ENV } from '../config/env';
 
 export type AuthStatus = 'idle' | 'loading' | 'error';
 
@@ -27,6 +29,10 @@ interface AuthState {
   semOnly: boolean;
   /** last `mobile_app_cust_enq` failure, shown on Home instead of a silent zero balance */
   semEnqError: string | null;
+  /** a BaaS token sits next to the Samilgo one (ENV.BAAS_BRIDGE login-sync succeeded) */
+  baasLinked: boolean;
+  /** why login-sync did not give one, for the debug view / a later retry */
+  baasError: string | null;
   phoneCc: string; // sign-up flow
   phone: string;
   status: AuthStatus;
@@ -37,6 +43,8 @@ const initialState: AuthState = {
   isAuthenticated: false,
   semOnly: false,
   semEnqError: null,
+  baasLinked: false,
+  baasError: null,
   token: null,
   user: null,
   profile: null,
@@ -106,15 +114,49 @@ export const signInWithPin = createAsyncThunk(
  * Both answer with a `CustomerProfile` and a **SEM token only**, so the reducer is shared and
  * `semOnly` is set either way. The BaaS path is the separate `signInWithPin` above.
  */
+const LATE = 'BaaS is still answering…';
+
 export const signInWithMpin = createAsyncThunk(
   'auth/signInWithMpin',
-  async (args: { mobile: string; mpin: string; rebind?: boolean }, { rejectWithValue }) => {
+  async (args: { mobile: string; mpin: string; cc?: string; rebind?: boolean }, { rejectWithValue, dispatch, getState }) => {
+    // BaaS side by side (ENV.BAAS_BRIDGE): login-sync with the same mobile + PIN, BEFORE Samilgo, so the Samilgo
+    // token issued afterwards is the live one. Its result never decides the sign-in.
+    let baasUser: PortalUser | null = null;
+    let baasError: string | null = null;
+    if (ENV.BAAS_BRIDGE && args.cc) {
+      const sync = portalAuth.signInWithPin(args.mobile, args.cc, args.mpin);
+      try {
+        // never let a slow BaaS hold the sign-in: 12 s, then Samilgo goes on alone …
+        const r = await Promise.race([
+          sync,
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error(LATE)), 12_000)),
+        ]);
+        if (r.needs2fa) baasError = 'BaaS asks for a 2FA code; bank features stay off for this session.';
+        else baasUser = r.user;
+      } catch (e: any) {
+        baasError = e?.message || 'BaaS sign-in failed';
+        // … but a late answer still counts: when login-sync lands after the sign-in, link it then
+        if (baasError === LATE) {
+          sync
+            .then(r => {
+              const st = (getState() as any).auth as AuthState;
+              if (r.needs2fa) return;
+              if (!st.isAuthenticated) return portalAuth.signOut();
+              dispatch(baasBridged());
+              dispatch(loadSession({ user: r.user }));
+            })
+            .catch((err: any) => dispatch(baasFailed(err?.message || 'BaaS sign-in failed')));
+        }
+      }
+    }
     try {
       if (args.rebind) await auth.changeDevice(args.mobile, backend.gatewayTarget()).catch(() => {});
       const profile = backend.USE_SUPERAPP_AUTH
         ? await superapp.login(args.mobile, args.mpin)
         : await auth.switchLogin(args.mobile, args.mpin, backend.gatewayTarget());
       if (!profile) throw new Error('Sign-in did not return a profile.');
+      // the bank side: fill /me, /accounts, loyalty … with the BaaS token (failures stay quiet inside loadSession)
+      if (baasUser) dispatch(loadSession({ user: baasUser }));
       // The old app's next call after a login: Home runs mobile_app_cust_enq {inst_id, mobile} with the
       // login's Bearer, for the cards and their wallet balances (HomeLandingActivity1.getCustRequest).
       // It never blocks the sign-in — a failed enquiry is reported on Home and retried by pull-to-refresh.
@@ -122,11 +164,13 @@ export const signInWithMpin = createAsyncThunk(
         const enq = backend.USE_SUPERAPP_AUTH
           ? await superapp.enquiry(args.mobile)
           : await auth.custEnq(args.mobile, backend.gatewayTarget());
-        return { profile: superapp.stripCardSecrets({ ...profile, ...enq } as CustomerProfile), enqError: null };
+        return { profile: superapp.stripCardSecrets({ ...profile, ...enq } as CustomerProfile), enqError: null, baas: !!baasUser, baasError };
       } catch (e: any) {
-        return { profile: superapp.stripCardSecrets(profile), enqError: e?.message || 'Your cards could not be loaded.' };
+        return { profile: superapp.stripCardSecrets(profile), enqError: e?.message || 'Your cards could not be loaded.', baas: !!baasUser, baasError };
       }
     } catch (e: any) {
+      // no half session: a BaaS token without the Samilgo one would leave a sign-in the customer never got
+      if (baasUser) await portalAuth.signOut().catch(() => {});
       const msg = e?.message || 'Sign-in failed';
       return rejectWithValue(/bind/i.test(msg) ? `DEVICE_BINDING:${msg}` : msg);
     }
@@ -159,6 +203,8 @@ export const logout = createAsyncThunk('auth/logout', async (_: void, { dispatch
   setAuthToken(null);
   keyStore.clear();
   superapp.forgetCardSecrets();
+  // a "Verify to pay" from this session must not let the next person tap
+  hce.setCardholderVerified(false).catch(() => {});
   await portalAuth.signOut().catch(() => {});
 });
 
@@ -183,6 +229,15 @@ const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
+    /** BaaS login-sync answered after the sign-in had already gone on (ENV.BAAS_BRIDGE) */
+    baasBridged(state) {
+      state.baasLinked = true;
+      state.baasError = null;
+    },
+    baasFailed(state, action: PayloadAction<string>) {
+      state.baasLinked = false;
+      state.baasError = action.payload;
+    },
     setPhone(state, action: PayloadAction<{ cc?: string; phone?: string }>) {
       if (action.payload.cc !== undefined) state.phoneCc = action.payload.cc;
       if (action.payload.phone !== undefined) state.phone = action.payload.phone;
@@ -256,6 +311,8 @@ const authSlice = createSlice({
         s.semEnqError = a.payload.enqError;
         s.isAuthenticated = true;
         s.semOnly = true;
+        s.baasLinked = !!a.payload.baas;
+        s.baasError = a.payload.baasError ?? null;
         s.error = null;
       })
       .addCase(signInWithMpin.rejected, (s, a) => { s.status = 'error'; s.error = a.payload as string; })
@@ -270,6 +327,6 @@ const authSlice = createSlice({
   },
 });
 
-export const { setPhone, setSession, clearError, cancel2fa } = authSlice.actions;
+export const { setPhone, setSession, clearError, cancel2fa, baasBridged, baasFailed } = authSlice.actions;
 
 export default authSlice.reducer;

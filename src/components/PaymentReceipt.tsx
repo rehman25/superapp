@@ -5,13 +5,17 @@
 // Card No with the UnionPay mark, Voucher No, Trade Reference No, Tracing No, Amount), and the masked card as a
 // CODE-128 barcode with the number under it. A status line sits above it ("Payment Successful" only when the caller
 // says `ok`; "Failed" + the switch's own words otherwise), and Share / Back to Home below.
+// Share sends the receipt as a PICTURE of the block above the buttons (utils/shareReceipt.ts), with `shareText` as the
+// caption — Moe 2026-10-30 wanted the shared receipt to look like this one, not a line of text.
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Barcode from 'react-native-barcode-svg';
 import Icon from './Icon';
 import { colors, radii, spacing } from '../theme';
 import { brandLogos } from '../assets/home';
+import { shareReceiptImage } from '../utils/shareReceipt';
+import { showToast } from './AppModal';
 
 const NAVY = '#0A1E5A';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -50,19 +54,24 @@ interface Props {
   rows: ReceiptRow[];
   /** masked card for the barcode under the panel ('' hides it) */
   cardMask: string;
-  onShare: () => void;
+  /** one line sent with the picture (and alone when the picture cannot be made) */
+  shareText: string;
   onDone: () => void;
   /** the bottom button's words (default "Back to Home"); a statement receipt says "Close" like the old dialog */
   doneLabel?: string;
 }
 
-export default function PaymentReceipt({ visible, ok, message, name, rows, cardMask, onShare, onDone, doneLabel = 'Back to Home' }: Props) {
+export default function PaymentReceipt({ visible, ok, message, name, rows, cardMask, shareText, onDone, doneLabel = 'Back to Home' }: Props) {
+  const shotRef = useRef<any>(null);
   if (!visible) return null;
+  const onShare = () => shareReceiptImage(shotRef, shareText).catch(() => showToast('Could not share'));
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onDone}>
       <View style={styles.dim}>
         <View style={styles.dialog}>
           <ScrollView showsVerticalScrollIndicator={false}>
+            {/* everything the shared picture shows; collapsable={false} keeps it a real native view */}
+            <View ref={shotRef} collapsable={false} style={styles.shot}>
             <View style={styles.status}>
               <View style={[styles.mark, { backgroundColor: ok ? '#DDF5E8' : '#FDE3E3' }]}>
                 <Icon name={ok ? 'check' : 'close'} size={18} color={ok ? colors.success : colors.error} strokeWidth={2.6} />
@@ -90,6 +99,7 @@ export default function PaymentReceipt({ visible, ok, message, name, rows, cardM
                 <Text style={styles.codeText}>{cardMask}</Text>
               </View>
             ) : null}
+            </View>
           </ScrollView>
 
           <View style={styles.row}>
@@ -109,6 +119,7 @@ export default function PaymentReceipt({ visible, ok, message, name, rows, cardM
 const styles = StyleSheet.create({
   dim: { flex: 1, backgroundColor: 'rgba(10,30,90,0.45)', alignItems: 'center', justifyContent: 'center', padding: spacing.base },
   dialog: { width: '100%', maxWidth: 400, maxHeight: '92%', backgroundColor: colors.surface, borderRadius: radii.card, padding: spacing.base },
+  shot: { backgroundColor: colors.surface, paddingVertical: spacing.xs },
   status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.s, marginBottom: spacing.m },
   mark: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   statusText: { fontSize: 16, fontWeight: '800' },

@@ -7,7 +7,7 @@
 //   SamilgoTransactions ← old zaku TransactionFragment (date range + status → transaction_report)
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import BackButton from '../../components/BackButton';
@@ -28,6 +28,9 @@ import type { IconName } from '../../components/Icon';
 import { useSamilgoKycStatus } from '../../services/profilePhoto';
 import { defaultCard, isDefaultCard } from '../../services/superapp';
 import { editProfile, editLimit, getLimit, LimitRow, SemTxn, setCardStatus, txnReport, TxnStatus } from '../../services/profileSem';
+import LocaleSheet from '../../components/LocaleSheet';
+import * as bio from '../../services/biometric';
+import { langLabel, useLang, useT } from '../../i18n';
 
 const NAVY = '#0A1E5A';
 
@@ -73,27 +76,67 @@ export function SamilgoProfileTab() {
   const name = profile?.cust_name || 'AppO Customer';
   const email = profile?.secondary_mail_addr || profile?.primary_mail_addr || '';
 
-  const soon = () => showToast('Coming Soon');
-  const items: { key: string; title: string; icon: IconName; onPress: () => void; danger?: boolean }[] = [
-    { key: 'TRANSACTION_HISTORY', title: 'Transaction History', icon: 'history', onPress: () => navigation.navigate('Transactions') },
-    { key: 'CARD_STATUS', title: 'Card Status', icon: 'cardFill', onPress: () => navigation.navigate('CardStatus') },
-    { key: 'TRANSACTION_LIMIT', title: 'Transaction limit', icon: 'shield', onPress: () => navigation.navigate('TransactionLimit') },
-    { key: 'FORGOT_CARD_PIN', title: 'Forgot Card pin', icon: 'lock', onPress: () => navigation.navigate('ForgotCardPin') },
-    { key: 'REQUEST_CARD', title: 'Request a card', icon: 'walletFill', onPress: () => navigation.navigate('RequestWallet') },
-    { key: 'CHANGE_LANGUAGE', title: 'Change Language', icon: 'globe', onPress: () => showToast('The app is in English - Spanish is coming soon') },
-    { key: 'FINGERPRINT', title: 'Fingerprint', icon: 'fingerprint', onPress: soon },
-    { key: 'FACE_RECOGNITION', title: 'Face Recognition', icon: 'face', onPress: soon },
-    { key: 'PRIVACY_POLICY', title: 'Privacy policy', icon: 'doc', onPress: () => Linking.openURL(ENV.PRIVACY_URL) },
-    { key: 'TERMS_CONDITION', title: 'Terms & Condition', icon: 'doc', onPress: () => navigation.navigate('Terms') },
+  const t = useT();
+  const lang = useLang();
+  const phone = useAppSelector(s => s.auth.phone);
+  const phoneCc = useAppSelector(s => s.auth.phoneCc);
+  const [langOpen, setLangOpen] = useState(false);
+  // fingerprint login (services/biometric.ts): on for this number?
+  const [bioOn, setBioOn] = useState(false);
+  const [pinAsk, setPinAsk] = useState(false);
+  const readBio = useCallback(() => {
+    bio.savedLogin().then(s => setBioOn(!!s && s.phone === phone && s.cc === phoneCc));
+  }, [phone, phoneCc]);
+  useEffect(readBio, [readBio]);
+
+  const fingerprint = async () => {
+    if (bioOn) {
+      showAlert(t('Fingerprint login'), t('Turn off fingerprint login on this phone?'), [
+        { text: t('Cancel'), style: 'cancel' },
+        { text: t('Turn off'), style: 'destructive', onPress: () => bio.disable().then(readBio) },
+      ]);
+      return;
+    }
+    const st = await bio.status();
+    if (!st.fingerprint) {
+      showAlert(t('Fingerprint login'), st.reason || t('Fingerprint is not available on this phone.'));
+      return;
+    }
+    setPinAsk(true);
+  };
+
+  const enableWith = async (pin: string) => {
+    setPinAsk(false);
+    try {
+      await bio.enable(phoneCc, phone, pin);
+      readBio();
+      showAlert(t('Fingerprint login is on'), t('Next time, sign in with your fingerprint.'));
+    } catch (e: any) {
+      if (e?.code !== 'CANCELLED') showAlert(t('Fingerprint login'), e?.message || t('Fingerprint could not be set up.'));
+    }
+  };
+
+  const soon = () => showToast(t('Coming Soon'));
+  const items: { key: string; title: string; sub?: string; icon: IconName; onPress: () => void; danger?: boolean }[] = [
+    { key: 'TRANSACTION_HISTORY', title: t('Transaction History'), icon: 'history', onPress: () => navigation.navigate('Transactions') },
+    { key: 'CARD_STATUS', title: t('Card Status'), icon: 'cardFill', onPress: () => navigation.navigate('CardStatus') },
+    { key: 'TRANSACTION_LIMIT', title: t('Transaction limit'), icon: 'shield', onPress: () => navigation.navigate('TransactionLimit') },
+    { key: 'FORGOT_CARD_PIN', title: t('Forgot Card pin'), icon: 'lock', onPress: () => navigation.navigate('ForgotCardPin') },
+    { key: 'REQUEST_CARD', title: t('Request a card'), icon: 'walletFill', onPress: () => navigation.navigate('RequestWallet') },
+    { key: 'CHANGE_LANGUAGE', title: t('Change Language'), sub: langLabel(lang), icon: 'globe', onPress: () => setLangOpen(true) },
+    { key: 'FINGERPRINT', title: t('Fingerprint'), sub: bioOn ? t('On') : t('Off'), icon: 'fingerprint', onPress: fingerprint },
+    { key: 'FACE_RECOGNITION', title: t('Face Recognition'), icon: 'face', onPress: soon },
+    { key: 'PRIVACY_POLICY', title: t('Privacy policy'), icon: 'doc', onPress: () => Linking.openURL(ENV.PRIVACY_URL) },
+    { key: 'TERMS_CONDITION', title: t('Terms & Condition'), icon: 'doc', onPress: () => navigation.navigate('Terms') },
     {
       key: 'LOGOUT',
-      title: 'Logout',
+      title: t('Logout'),
       icon: 'logout',
       danger: true,
       onPress: () =>
-        showAlert('AppOpay', 'Are you sure to want to Logout ?', [
-          { text: 'No', style: 'cancel' },
-          { text: 'Yes', style: 'destructive', onPress: () => dispatch(logout()) },
+        showAlert('AppOpay', t('Are you sure to want to Logout ?'), [
+          { text: t('No'), style: 'cancel' },
+          { text: t('Yes'), style: 'destructive', onPress: () => dispatch(logout()) },
         ]),
     },
   ];
@@ -102,7 +145,7 @@ export function SamilgoProfileTab() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.bar}>
         <BackButton home />
-        <Text style={styles.barTitle}>Profile</Text>
+        <Text style={styles.barTitle}>{t('Profile')}</Text>
         <View style={{ width: 42 }} />
       </View>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -111,7 +154,7 @@ export function SamilgoProfileTab() {
             <Avatar name={name} size={96} ring={colors.surface} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.editPill} onPress={() => navigation.navigate('ProfileDetails', { edit: true })} accessibilityRole="button">
-            <Text style={styles.editPillText}>Edit profile</Text>
+            <Text style={styles.editPillText}>{t('Edit profile')}</Text>
           </TouchableOpacity>
           <Text style={styles.heroName} numberOfLines={1}>
             {name}
@@ -124,7 +167,7 @@ export function SamilgoProfileTab() {
           <View style={[styles.kycPill, { backgroundColor: kycOk ? '#E7F7EF' : '#FFF4DB' }]}>
             <Icon name={kycOk ? 'check' : 'alert'} size={12} color={kycOk ? colors.success : colors.warningAlt} />
             <Text style={[styles.kycPillText, { color: kycOk ? colors.success : colors.warningAlt }]}>
-              {kycOk ? 'KYC Verified' : kyc ? `KYC ${kyc}` : 'KYC Not verified'}
+              {kycOk ? t('KYC Verified') : kyc ? `KYC ${kyc}` : t('KYC Not verified')}
             </Text>
           </View>
         </View>
@@ -138,11 +181,51 @@ export function SamilgoProfileTab() {
               <Text style={[styles.tileText, it.danger && { color: colors.error }]} numberOfLines={2}>
                 {it.title}
               </Text>
+              {it.sub ? <Text style={styles.tileSub}>{it.sub}</Text> : null}
             </TouchableOpacity>
           ))}
         </View>
       </ScrollView>
+      <LocaleSheet visible={langOpen} onClose={() => setLangOpen(false)} />
+      <MpinSheet visible={pinAsk} onCancel={() => setPinAsk(false)} onConfirm={enableWith} />
     </SafeAreaView>
+  );
+}
+
+/**
+ * Turning fingerprint login on from Profile: the customer types their 6-digit Mobile PIN once, then scans. The PIN
+ * is not checked here (a check would be a second sign-in, which kills the current Samilgo token); a wrong one is
+ * caught at the first fingerprint sign-in, which then switches fingerprint login off and says so.
+ */
+function MpinSheet({ visible, onCancel, onConfirm }: { visible: boolean; onCancel: () => void; onConfirm: (pin: string) => void }) {
+  const t = useT();
+  const [pin, setPin] = useState('');
+  useEffect(() => {
+    if (!visible) setPin('');
+  }, [visible]);
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <Pressable style={styles.pinBackdrop} onPress={onCancel} />
+      <View style={styles.pinCenter} pointerEvents="box-none">
+        <View style={styles.pinDialog}>
+          <Text style={styles.pinTitle}>{t('Turn on fingerprint login')}</Text>
+          <Text style={styles.pinSub}>{t('Enter your 6-digit Mobile PIN — the one you sign in with.')}</Text>
+          <OtpBoxes value={pin} onChange={setPin} length={6} secure size={42} autoFocus={visible} />
+          <View style={styles.pinRow}>
+            <TouchableOpacity style={[styles.pinBtn, styles.pinGhost]} onPress={onCancel} accessibilityRole="button">
+              <Text style={[styles.pinBtnText, { color: NAVY }]}>{t('Cancel')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.pinBtn, styles.pinSolid, pin.length < 6 && { opacity: 0.5 }]}
+              disabled={pin.length < 6}
+              onPress={() => onConfirm(pin)}
+              accessibilityRole="button">
+              <Text style={[styles.pinBtnText, { color: '#fff' }]}>{t('Continue')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -824,6 +907,17 @@ const styles = StyleSheet.create({
   tile: { width: '31.5%', aspectRatio: 1, backgroundColor: colors.surface, borderRadius: radii.xl, alignItems: 'center', justifyContent: 'center', padding: spacing.s },
   tileIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceSelected, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.s },
   tileText: { fontSize: 12, fontWeight: '700', color: NAVY, textAlign: 'center' },
+  tileSub: { fontSize: 10.5, fontWeight: '700', color: colors.primary, marginTop: 2 },
+  pinBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10,30,90,0.45)' },
+  pinCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  pinDialog: { width: '100%', maxWidth: 380, backgroundColor: colors.surface, borderRadius: radii.card, padding: spacing.xl, alignItems: 'center' },
+  pinTitle: { fontSize: 17, fontWeight: '800', color: NAVY, textAlign: 'center' },
+  pinSub: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.s, marginBottom: spacing.base, lineHeight: 19 },
+  pinRow: { flexDirection: 'row', gap: spacing.m, marginTop: spacing.xl, alignSelf: 'stretch' },
+  pinBtn: { flex: 1, height: 48, borderRadius: radii.cta, alignItems: 'center', justifyContent: 'center' },
+  pinGhost: { backgroundColor: colors.surfaceSelected },
+  pinSolid: { backgroundColor: colors.primary },
+  pinBtnText: { fontSize: 15, fontWeight: '700' },
   heroName: { fontSize: 18, fontWeight: '800', color: NAVY, marginTop: spacing.s },
   card: { backgroundColor: colors.surface, borderRadius: radii.card, padding: spacing.xl },
   cardTitle: { fontSize: 15, fontWeight: '800', color: NAVY, marginBottom: spacing.m },

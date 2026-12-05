@@ -36,6 +36,8 @@ const config = {
     Transactions: 'transactions',
     Cards: 'cards',
     AddCard: 'add-card/:kind?',
+    Travel: 'travel/:tab?',
+    HotelBookings: 'hotel-bookings',
     RequestCard: 'request-card',
     Notifications: 'notifications',
     Invoices: 'invoices',

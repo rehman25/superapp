@@ -26,6 +26,7 @@ import { useAppDispatch, useAppSelector } from '../../store';
 import { loadSemProfile } from '../../store/authSlice';
 import { clearPan } from '../../services/cards';
 import { custAuthCode, MerchantPayResult, payOrder, UNIONPAY_USER_AGENT, verifyOrder } from '../../services/merchantPay';
+import { awardXp } from '../../services/loyalty';
 import { defaultCard, walletCurrency } from '../../services/superapp';
 import type { AppStackParamList } from '../../navigation/types';
 
@@ -112,7 +113,17 @@ export default function SamilgoMerchantWebScreen({ navigation, route }: Props) {
     setBusy('Processing payment...');
     try {
       const r = await payOrder({ profile, pan, payUrl, order, pin });
-      if (r.ok) setResult(r);
+      if (r.ok) {
+        setResult(r);
+        const t = r.trxInfo || {};
+        awardXp({
+          transactionId: r.msgInfo?.msgID || t.retrievalReferenceNumber,
+          amount: t.trxAmt ?? order.trxAmt ?? 0,
+          currency: /^[A-Z]{3}$/.test(String(t.trxCurrency || '')) ? t.trxCurrency : 'USD',
+          paymentType: 'qr_payment',
+          merchantName: t.merchantName,
+        });
+      }
       else showAlert('Status : Error', r.message || 'Payment failed');
     } catch (e: any) {
       showAlert('Status : Error', e?.message || 'Payment failed');

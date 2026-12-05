@@ -85,3 +85,6 @@ android/keystore.properties
 /releases/
 *.log
 /baas-web/
+
+# editor settings
+.vscode/

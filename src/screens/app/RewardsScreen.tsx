@@ -146,7 +146,16 @@ function useSection<T>(load: () => Promise<T>, key: unknown) {
     try {
       setState({ loading: false, data: await load(), error: '' });
     } catch (e: any) {
-      setState({ loading: false, data: null, error: e?.message || 'Could not load offers.' });
+      // no BaaS token (a Mobile PIN sign-in whose BaaS login-sync did not go through) answers 401 "No token" —
+      // say what it means instead of the raw server word
+      const noBaas = (e as any)?.status === 401 || /no token/i.test(e?.message || '');
+      setState({
+        loading: false,
+        data: null,
+        error: noBaas
+          ? 'Loyalty and offers are not connected to your sign-in yet. Your AppO bank profile could not be linked with this PIN.'
+          : e?.message || 'Could not load offers.',
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

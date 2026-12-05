@@ -15,6 +15,7 @@ import RewardsScreen from '../screens/app/RewardsScreen';
 import LifestyleScreen from '../screens/app/LifestyleScreen';
 import { colors } from '../theme';
 import type { AppTabParamList } from './types';
+import { useT } from '../i18n';
 
 const Tab = createBottomTabNavigator<AppTabParamList>();
 
@@ -31,6 +32,7 @@ const TABS: Record<keyof AppTabParamList, { label: string; icon: IconName; activ
 
 function AppTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   const bottomInset = Math.max(insets.bottom, 8);
   return (
     <View style={[styles.bar, { paddingBottom: bottomInset }]}>
@@ -55,7 +57,7 @@ function AppTabBar({ state, navigation }: BottomTabBarProps) {
                 </View>
               </View>
               <Text style={[styles.label, styles.centerLabel]} numberOfLines={1}>
-                {tab.label}
+                {t(tab.label)}
               </Text>
             </Pressable>
           );
@@ -68,10 +70,10 @@ function AppTabBar({ state, navigation }: BottomTabBarProps) {
             onPress={onPress}
             accessibilityRole="button"
             accessibilityState={focused ? { selected: true } : {}}
-            accessibilityLabel={tab.label}>
+            accessibilityLabel={t(tab.label)}>
             <Icon name={focused ? tab.activeIcon : tab.icon} size={24} color={color} strokeWidth={1.9} />
             <Text style={[styles.label, { color }]} numberOfLines={1}>
-              {tab.label}
+              {t(tab.label)}
             </Text>
           </Pressable>
         );

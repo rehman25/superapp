@@ -11,7 +11,6 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ENV } from '../config/env';
-import { devLog } from '../utils/devLog';
 
 const TOKEN_KEY = 'cp_token';
 const REFRESH_KEY = 'cp_refresh_token';
@@ -71,46 +70,8 @@ client.interceptors.request.use(cfg => {
   // a call may pass its own Authorization (pre-2FA token) or an empty one (public 2FA routes)
   if (cfg.headers.Authorization === undefined && token) cfg.headers.Authorization = `Bearer ${token}`;
   if (cfg.headers.Authorization === '') delete cfg.headers.Authorization;
-  if (__DEV__) (cfg as any).metadata = { start: Date.now() }; // drives the ms column
   return cfg;
 });
-
-// Dev-only API trace: every BaaS call prints method, path, status, duration and the payload in
-// the React Native DevTools console. Stripped from release builds by the __DEV__ guard.
-if (__DEV__) {
-  const line = (cfg: AxiosRequestConfig) => `${(cfg.method || 'get').toUpperCase()} ${cfg.url}`;
-  const took = (cfg: any) => Date.now() - (cfg?.metadata?.start ?? Date.now());
-  /** what we actually put on the wire, with the secrets masked (the console is screenshot-shared) */
-  const sentBody = (cfg: any) => {
-    if (!cfg || cfg.data == null) return undefined;
-    let b: any = cfg.data;
-    if (typeof b === 'string') { try { b = JSON.parse(b); } catch { return b; } }
-    if (b && typeof b === 'object') {
-      const masked: Record<string, unknown> = { ...b };
-      ['pin', 'new_pin', 'confirm_pin', 'password', 'otp', 'cvv', 'cvv2', 'card_num', 'card_number'].forEach(k => {
-        if (masked[k] !== undefined) masked[k] = '***';
-      });
-      return masked;
-    }
-    return b;
-  };
-  client.interceptors.response.use(
-    r => {
-      console.log(`[API] ${line(r.config)} → ${r.status} ${took(r.config)}ms`, { sent: sentBody(r.config), got: r.data });
-      // same entry for the on-device console (components/DebugConsole), since the test phone
-      // cannot hold a Metro/DevTools connection
-      devLog.api(line(r.config), r.status, took(r.config), r.data);
-      return r;
-    },
-    (e: AxiosError<any>) => {
-      const st = e.response?.status ?? 'network';
-      const title = e.config ? line(e.config) : '?';
-      console.log(`[API] ${title} → ${st} ${took(e.config)}ms`, { sent: sentBody(e.config), got: e.response?.data ?? e.message });
-      devLog.api(title, st, took(e.config), e.response?.data ?? e.message);
-      return Promise.reject(e);
-    },
-  );
-}
 
 /** Server errors come as a string, or — from the social module — as `{ code, message? }`
  *  (e.g. `{ code: 'CHECKOUT_NOT_FOUND' }`). `String()` on the object printed "[object Object]",

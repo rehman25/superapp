@@ -52,6 +52,9 @@ export default function AccountScreen() {
   const { user, accounts, cards, visaCards, wallets, supportedWallets, loading } = useAppSelector(s => s.session);
   // Samilgo (Mobile PIN) sign-in: the customer, the wallets and the balances come from mobile_app_cust_enq
   const semOnly = useAppSelector(s => s.auth.semOnly);
+  // a Mobile PIN session that also got a BaaS token (ENV.BAAS_BRIDGE) shows its BaaS bank accounts + wallets too
+  const baasLinked = useAppSelector(s => s.auth.baasLinked);
+  const noBank = semOnly && !baasLinked;
   const semProfile = useAppSelector(s => s.auth.profile);
   const semCards: CardSummary[] = semOnly ? semProfile?.card_list ?? [] : [];
   // default card's wallet first, then the switch's order
@@ -76,9 +79,9 @@ export default function AccountScreen() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     if (semOnly) await dispatch(loadSemProfile());
-    else await dispatch(loadSession());
+    if (!semOnly || baasLinked) await dispatch(loadSession());
     setRefreshing(false);
-  }, [dispatch, semOnly]);
+  }, [dispatch, semOnly, baasLinked]);
 
   async function bind(w: Wallet) {
     setBinding(w.code);
@@ -213,7 +216,7 @@ export default function AccountScreen() {
         ) : null}
 
         {/* Your Accounts */}
-        {semOnly ? null : (
+        {noBank ? null : (
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>Your Accounts</Text>
           <TouchableOpacity onPress={() => navigation.navigate('OpenAccount')}>
@@ -221,7 +224,7 @@ export default function AccountScreen() {
           </TouchableOpacity>
         </View>
         )}
-        {semOnly ? null : accounts.length === 0 ? (
+        {noBank ? null : accounts.length === 0 ? (
           <Text style={styles.empty}>No accounts yet.</Text>
         ) : (
           accounts.map(a => {
@@ -276,8 +279,8 @@ export default function AccountScreen() {
           <Icon name="chevron" size={18} color={colors.textTertiary} />
         </TouchableOpacity>
 
-        {/* Linked e-wallets (BaaS bind) — needs a BaaS session, so not shown for a Samilgo sign-in */}
-        {semOnly ? null : (
+        {/* Linked e-wallets (BaaS bind) — needs a BaaS session, so not shown for a Samilgo-only sign-in */}
+        {noBank ? null : (
         <>
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>Linked Wallets</Text>

@@ -9,7 +9,6 @@
 // Failed = resp_code other than 0 / 00, with resp_desc. "Paid to" = to_cust_name.
 
 import React from 'react';
-import { Share } from 'react-native';
 import PaymentReceipt, { orNA, ReceiptRow, receiptDate, receiptTime } from './PaymentReceipt';
 
 export type StatementRow = Record<string, unknown>;
@@ -67,11 +66,7 @@ export default function StatementReceipt({ txn, onClose }: { txn: StatementRow |
       name={name}
       rows={rows}
       cardMask={card}
-      onShare={() =>
-        Share.share({
-          message: `${ok ? 'Paid' : 'Failed'} · ${name} · ${CCY[ccy] || ccy || 'USD'} ${s(txn.txn_amount)}${txn.rrn ? ` · Ref ${s(txn.rrn)}` : ''}`,
-        }).catch(() => {})
-      }
+      shareText={`${ok ? 'Paid' : 'Failed'} · ${name} · ${CCY[ccy] || ccy || 'USD'} ${s(txn.txn_amount)}${txn.rrn ? ` · Ref ${s(txn.rrn)}` : ''}`}
       onDone={onClose}
       doneLabel="Close"
     />

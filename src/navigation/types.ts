@@ -84,6 +84,32 @@ export type AppStackParamList = {
   RequestCard: undefined;
   /** Samilgo session: old AddOnCardFragment — request a new virtual wallet card */
   RequestWallet: undefined;
+  // Pay → Link Card: Add Card · Add Bank Account · Request a card (2026-11-01)
+  LinkCard: undefined;
+  // AppO Travel — step 01 Discover of the client's travel concept; Home's services grid opens it on a tab (2026-11-01)
+  Travel: { tab?: import('../screens/app/TravelScreen').TravelTab } | undefined;
+  TravelSelect: { id: string };
+  TravelPay: { id: string; option: string };
+  TravelDone: { id: string; option: string; method: 'card' | 'appo' | 'other'; ref: string; at: number };
+  // AppO Travel · Hotels on the live booking API (Moon's handover 2026-12-01) — the search is Travel {tab:'hotels'}
+  HotelResults: { q: import('../services/travel').HotelQuery };
+  HotelRooms: { q: import('../services/travel').HotelQuery; code: string };
+  HotelReview: { q: import('../services/travel').HotelQuery; code: string; bookingCode: string; name: string };
+  HotelBooking: { conf: string; fresh?: boolean; charged?: number };
+  HotelBookings: { tab?: 'hotels' | 'flights' } | undefined;
+  // Flights on the travel API (`GET /travel/flights`, `POST /travel/book`) — the search is Travel {tab:'flights'}
+  FlightResults: { from: string; to: string; date: string; travelers: number };
+  FlightReview: { flight: import('../services/travel').Flight; date: string; travelers: number };
+  FlightDone: {
+    flight: import('../services/travel').Flight;
+    date: string;
+    travelers: number;
+    ref: string;
+    amount: number;
+    currency: string;
+    status?: string;
+    xp?: number;
+  };
   /** old ProfileDetailsActivity (Samilgo session); edit=true opens in edit mode */
   ProfileDetails: { edit?: boolean } | undefined;
   CardStatus: undefined;

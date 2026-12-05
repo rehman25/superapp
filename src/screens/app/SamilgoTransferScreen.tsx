@@ -15,7 +15,7 @@
 // Receipt "Back to Home" refreshes the enquiry (the old `result_message` → `updateBalance()`).
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import BackButton from '../../components/BackButton';
@@ -25,13 +25,13 @@ import PrimaryButton from '../../components/PrimaryButton';
 import TransactionPinPrompt from '../../components/TransactionPinPrompt';
 import PaymentReceipt, { orNA, receiptDate, receiptTime } from '../../components/PaymentReceipt';
 import { shadow } from '../../components/ui';
-import { showToast } from '../../components/AppModal';
 import { colors, radii, spacing } from '../../theme';
 import { brandLogos } from '../../assets/home';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { loadSemProfile } from '../../store/authSlice';
 import { money } from '../../store/sessionSlice';
 import { cardToCard, CardToCardResult, clearPanFor } from '../../services/cards';
+import { awardXp } from '../../services/loyalty';
 import { allowedCards, cardGroup, defaultCard, isInactive, walletBalance, walletCurrency } from '../../services/superapp';
 import type { CardSummary } from '../../api/types';
 import type { AppStackParamList } from '../../navigation/types';
@@ -95,6 +95,8 @@ export default function SamilgoTransferScreen({ navigation, route }: Props) {
     try {
       const r = await cardToCard({ profile, fromCard, fromPan: pans.from, toPan: pans.to, amountCents: Math.round(amount * 100), pin });
       setResult({ ...r, amount });
+      // loyalty XP for a transfer the switch approved (never blocks the receipt)
+      if (r.ok) awardXp({ transactionId: r.txn?.req_id || r.txn?.rrn, amount, currency: 'USD', paymentType: 'transfer', merchantName: r.toName || p.receiverName });
     } catch (e: any) {
       setResult({ ok: false, message: e?.message || 'Transaction failed. Please try again.', amount });
     } finally {
@@ -247,11 +249,7 @@ export default function SamilgoTransferScreen({ navigation, route }: Props) {
           ['Amount', formatAmount(digits)],
         ]}
         cardMask={String(result?.cardNum || fromCard?.mask_card_num || '')}
-        onShare={() =>
-          Share.share({
-            message: `${result?.ok ? 'Sent' : 'Transfer failed'} · USD ${formatAmount(digits)} to ${p.receiverName}${result?.txn?.req_id ? ` · Txn ${result.txn.req_id}` : ''}${result?.txn?.rrn ? ` · Ref ${result.txn.rrn}` : ''}`,
-          }).catch(() => showToast('Could not share'))
-        }
+        shareText={`${result?.ok ? 'Sent' : 'Transfer failed'} · USD ${formatAmount(digits)} to ${p.receiverName}${result?.txn?.req_id ? ` · Txn ${result.txn.req_id}` : ''}${result?.txn?.rrn ? ` · Ref ${result.txn.rrn}` : ''}`}
         onDone={backHome}
       />
     </SafeAreaView>

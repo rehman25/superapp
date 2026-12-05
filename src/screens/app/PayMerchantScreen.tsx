@@ -16,7 +16,7 @@ import { colors, radii, spacing } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { balanceSummary, loadSession, maskAccount, money } from '../../store/sessionSlice';
 import { portal, qrPay } from '../../services/portalApi';
-import { trackXp } from '../../services/xpTracker';
+import { awardXp } from '../../services/loyalty';
 import type { AppStackParamList } from '../../navigation/types';
 import { showAlert } from '../../components/AppModal';
 
@@ -98,7 +98,8 @@ export default function PayMerchantScreen({ navigation, route }: Props) {
       const note = coupon ? `QR payment to ${merchantName} (coupon ${coupon.code})` : `QR payment to ${merchantName}`;
       const r: any = await qrPay(payload, payAmount, note);
       if (r && r.success === false) throw new Error(r.error || 'Payment failed');
-      trackXp(user?.id, 'qr_payment', payAmount); // XP only for a payment that went through
+      // loyalty XP only for a payment that went through (Moe's loyalty/award)
+      awardXp({ transactionId: r?.transaction_id || r?.transaction?.id || r?.reference || r?.id, amount: payAmount, currency: summary.currency, paymentType: 'qr_payment', merchantName });
       // Loyalty points only after the payment actually went through (Promotions spec 4.2).
       let pointsEarned: number | undefined;
       if (mid && user?.id) {

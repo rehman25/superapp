@@ -27,7 +27,7 @@ import WalletCard from '../../components/WalletCard';
 import CardUnmaskSheet from '../../components/CardUnmaskSheet';
 import TransactionPinSheet from '../../components/TransactionPinSheet';
 import { shadow } from '../../components/ui';
-import { showToast } from '../../components/AppModal';
+import { showAlert, showToast } from '../../components/AppModal';
 import { colors, radii, spacing } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { loadSemProfile } from '../../store/authSlice';
@@ -115,7 +115,7 @@ export default function SamilgoLinkCardScreen({ navigation }: Props) {
         setOtp('');
         setStep('otp');
       } catch (e: any) {
-        showToast(e?.message || 'The card could not be validated.');
+        showAlert('Card not validated', e?.message || 'The card could not be validated.');
       } finally {
         setBusy(null);
       }
@@ -126,7 +126,7 @@ export default function SamilgoLinkCardScreen({ navigation }: Props) {
       await registerCard(profile, kind, input);
       done('Card Saved');
     } catch (e: any) {
-      showToast(e?.message || 'The card could not be added.');
+      showAlert('Card not added', e?.message || 'The card could not be added.');
     } finally {
       setBusy(null);
     }
@@ -139,7 +139,7 @@ export default function SamilgoLinkCardScreen({ navigation }: Props) {
       await registerCard(profile, 'BANK', input, otp);
       done('Success');
     } catch (e: any) {
-      showToast(e?.message || 'The card could not be added.');
+      showAlert('Card not added', e?.message || 'The card could not be added.');
     } finally {
       setBusy(null);
     }

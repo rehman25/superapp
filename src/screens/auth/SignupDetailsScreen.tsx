@@ -2,9 +2,9 @@
 // Prefilled from the Didit result (reference BasicInfo/IdentityInfo/ContactInfo fragments),
 // then mobile_app_cust_register (reference CustSignUp.makeRequest) → Sign in.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Alert, Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -22,7 +22,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doCreatePin, resetSignup, updateForm } from '../../store/signupSlice';
 import { setPhone } from '../../store/authSlice';
 import { KYC_BEFORE_PIN, OLD_APP_SIGNUP } from '../../services/authBackend';
-import { walletProducts, type CardProduct } from '../../services/linkCard';
 import { showAlert } from '../../components/AppModal';
 import { nationalNumber } from '../../utils/validators';
 import { formatDob } from '../../utils/format';
@@ -82,39 +81,16 @@ export default function SignupDetailsScreen({ navigation }: Props) {
   const dispatch = useAppDispatch();
   const { form, status } = useAppSelector(s => s.signup);
   const set = (patch: Partial<typeof form>) => dispatch(updateForm(patch));
-  const [picker, setPicker] = useState<'gender' | 'marital' | 'product' | null>(null);
+  const [picker, setPicker] = useState<'gender' | 'marital' | null>(null);
   // old app: PEP has no default — "Please select PEP status" until the customer picks one
   const [pepPicked, setPepPicked] = useState(!OLD_APP_SIGNUP);
-  const [products, setProducts] = useState<CardProduct[] | null>(null);
-  const [productErr, setProductErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const country = countryByCode(form.countryCode);
 
-  // old app's Card Info step: mobile_app_card_product_type, virtual wallets (bin 62296496) only
-  useEffect(() => {
-    if (!OLD_APP_SIGNUP) return;
-    let live = true;
-    walletProducts()
-      .then(list => {
-        if (!live) return;
-        setProducts(list);
-        if (list.length === 1 && !form.productId) pickProduct(list[0]);
-      })
-      .catch(e => live && setProductErr(e?.message || 'Card products could not be loaded.'));
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function pickProduct(p: CardProduct) {
-    set({
-      bin: String(p.bin || ''),
-      subproductId: String(p.subproduct_id || ''),
-      productId: String(p.product_id || ''),
-      productName: String(p.subproduct_name || p.product_name || p.bin_name || 'Virtual card'),
-    });
-  }
+  // No card at signup (user 2026-11-01: "request card hatao, bss sign up and kyc"): the old app's Card Info step —
+  // "Do you have an AppO Card?", Virtual Card Type (mobile_app_card_product_type) and Name on Card — is gone, so
+  // mobile_app_cust_register goes out without bin / subproduct_id / product_id (Waseem's 2026-09-28 payload has none
+  // either). A card is requested later from the app (Profile → Request a card / My Cards).
 
   const checks = useMemo(
     () => [
@@ -127,15 +103,6 @@ export default function SignupDetailsScreen({ navigation }: Props) {
       required(form.address, 'Address'),
       ...(OLD_APP_SIGNUP
         ? [
-            form.productId ? { ok: true } : { ok: false, error: 'Select virtual card type' },
-            ...(form.hasCard
-              ? [
-                  form.cardNum.replace(/\D/g, '').length === 16 ? { ok: true } : { ok: false, error: 'Card number is required' },
-                  /^(0[1-9]|1[0-2])\d{2}$/.test(form.cardExpiry) ? { ok: true } : { ok: false, error: 'Expiry date is required' },
-                  /^\d{3}$/.test(form.cardCvv) ? { ok: true } : { ok: false, error: 'CVV is required' },
-                ]
-              : []),
-            required(form.nameOnCard, 'Name on card'),
             pepPicked ? { ok: true } : { ok: false, error: 'Please select PEP status' },
           ]
         : []),
@@ -241,60 +208,6 @@ export default function SignupDetailsScreen({ navigation }: Props) {
         />
         <Field label="Address" value={form.address} placeholder="5, Dacres Lane, Chittaranjan Avenue, S. O, Kolkata, West Bengal, 700073" multiline onChangeText={t => set({ address: t })} />
 
-        {OLD_APP_SIGNUP ? (
-          <>
-            {/* old app's Card Info step */}
-            <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Do you have an AppO Card?</Text>
-              <View style={styles.pepRow}>
-                {[{ label: 'Yes', v: true }, { label: 'No', v: false }].map(o => {
-                  const sel = form.hasCard === o.v;
-                  return (
-                    <TouchableOpacity key={o.label} style={styles.pepOpt} onPress={() => set({ hasCard: o.v })}>
-                      <View style={[styles.radio, sel && styles.radioSel]}>{sel ? <View style={styles.radioDot} /> : null}</View>
-                      <Text style={[styles.pepText, sel && { color: colors.textPrimary }]}>{o.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-            {form.hasCard ? (
-              <>
-                <Field
-                  label="Card Number"
-                  value={form.cardNum.replace(/(\d{4})(?=\d)/g, '$1 ')}
-                  placeholder="0000 0000 0000 0000"
-                  keyboardType="number-pad"
-                  onChangeText={t => set({ cardNum: t.replace(/\D/g, '').slice(0, 16) })}
-                />
-                <Field
-                  label="Expiry Date (MM/YY)"
-                  value={form.cardExpiry.length > 2 ? `${form.cardExpiry.slice(0, 2)}/${form.cardExpiry.slice(2)}` : form.cardExpiry}
-                  placeholder="MM/YY"
-                  keyboardType="number-pad"
-                  onChangeText={t => set({ cardExpiry: t.replace(/\D/g, '').slice(0, 4) })}
-                />
-                <Field label="CVV" value={form.cardCvv} placeholder="123" keyboardType="number-pad" onChangeText={t => set({ cardCvv: t.replace(/\D/g, '').slice(0, 3) })} />
-              </>
-            ) : null}
-            <Field
-              label="Virtual Card Type"
-              value={form.productName}
-              placeholder={products === null && !productErr ? 'Loading…' : 'Select virtual card type'}
-              onPress={() => (products && products.length ? setPicker('product') : productErr && showAlert('Card type', productErr))}
-              right={<Icon name="chevronDown" size={16} color={colors.textIconGrey} />}
-            />
-            {productErr ? <Text style={styles.error}>{productErr}</Text> : null}
-            <Field
-              label="Name on Card"
-              value={form.nameOnCard}
-              placeholder="As it should be printed"
-              autoCapitalize="words"
-              onChangeText={t => set({ nameOnCard: t.replace(/[^a-zA-Z ]/g, '').toUpperCase() })}
-            />
-          </>
-        ) : null}
-
         {/* Required by mobile_app_cust_register (reference ContactInfoFragment) */}
         <View style={styles.fieldWrap}>
           <Text style={styles.fieldLabel}>Are you a Politically Exposed Person (PEP) or were you two years ago?</Text>
@@ -332,21 +245,6 @@ export default function SignupDetailsScreen({ navigation }: Props) {
         options={MARITAL}
         value={form.maritalStatus}
         onSelect={v => { set({ maritalStatus: v }); setPicker(null); }}
-        onClose={() => setPicker(null)}
-      />
-      <OptionSheet
-        visible={picker === 'product'}
-        title="Select Virtual Card Type"
-        options={(products || []).map(p => ({
-          label: String(p.subproduct_name || p.product_name || p.bin_name || p.bin || 'Virtual card'),
-          value: `${p.product_id}|${p.subproduct_id}`,
-        }))}
-        value={form.productId ? `${form.productId}|${form.subproductId}` : ''}
-        onSelect={v => {
-          const p = (products || []).find(x => `${x.product_id}|${x.subproduct_id}` === v);
-          if (p) pickProduct(p);
-          setPicker(null);
-        }}
         onClose={() => setPicker(null)}
       />
       <ProcessingDialog visible={status === 'loading'} message="We are creating your account. Please wait a moment..." />

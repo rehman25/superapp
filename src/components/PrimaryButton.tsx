@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  TextStyle,
   ViewStyle,
 } from 'react-native';
 import { colors, radii } from '../theme';
@@ -21,10 +22,13 @@ interface Props {
    */
   variant?: 'primary' | 'pill' | 'signup' | 'ghost';
   style?: ViewStyle;
+  /** optional label override (e.g. a custom font on the welcome screens) */
+  labelStyle?: TextStyle;
 }
 
 export default function PrimaryButton({
   title,
+  labelStyle,
   onPress,
   disabled,
   loading,
@@ -57,7 +61,7 @@ export default function PrimaryButton({
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text style={[styles.label, { color: fg }]}>{title}</Text>
+        <Text style={[styles.label, { color: fg }, labelStyle]}>{title}</Text>
       )}
     </TouchableOpacity>
   );

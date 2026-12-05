@@ -35,6 +35,7 @@ import { loadSemProfile } from '../../store/authSlice';
 import { money } from '../../store/sessionSlice';
 import { clearPan } from '../../services/cards';
 import { merchantInfo, MerchantPayResult, payAppoMerchant, payEmv, payNonUpi } from '../../services/merchantPay';
+import { awardXp } from '../../services/loyalty';
 import { defaultCard, walletBalance, walletCurrency } from '../../services/superapp';
 import type { AppStackParamList } from '../../navigation/types';
 
@@ -103,6 +104,15 @@ export default function SamilgoMerchantPayScreen({ navigation, route }: Props) {
       setBusy(null);
     }
     setResult(r);
+    if (r.ok) {
+      awardXp({
+        transactionId: r.msgInfo?.msgID || r.txnInfo?.req_id || r.trxInfo?.retrievalReferenceNumber,
+        amount,
+        currency: cardCcy,
+        paymentType: 'qr_payment',
+        merchantName: r.trxInfo?.merchantName || m.name,
+      });
+    }
   };
 
   const done = () => {

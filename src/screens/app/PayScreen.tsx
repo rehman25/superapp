@@ -72,6 +72,7 @@ const GROUPS: { title: string; tiles: Tile[] }[] = [
     title: 'Cards & More',
     tiles: [
       { key: 'cards', label: 'My Cards', icon: 'cardsFill', ...T.purple, go: n => n.navigate('Cards') },
+      { key: 'link', label: 'Link Card', icon: 'linkFill', ...T.green, go: n => n.navigate('LinkCard') },
       { key: 'history', label: 'History', icon: 'historyFill', ...T.blue, go: n => n.navigate('Transactions') },
       { key: 'whatsapp', label: 'WhatsApp', icon: 'whatsappBrand', ...T.green, go: n => n.navigate('WhatsAppBanking') },
       { key: 'b2b', label: 'B2B', icon: 'briefcaseFill', ...T.orange, go: n => n.navigate('B2B') },

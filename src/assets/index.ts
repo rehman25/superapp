@@ -10,10 +10,6 @@ export const images = {
   /** default profile picture shown for every customer (the portal has no avatar field) */
   avatar: require('./images/avatar_default.jpg'),
   robotPng: require('./images/robot1.webp'),
-  /** the old app's second splash robot (holding the phone) — SplashScreen's second frame */
-  robot2: require('./images/robot2.webp'),
-  /** the old app's `right_top` sparkle marks, drawn in the splash corners */
-  splashCorner: require('./images/splash_corner.webp'),
   // card backs from the old app (`back_copy_union` / `bank_626309`): the masked number, "***" CVV and MM/YY
   // are drawn over them, exactly as its My Cards and unmask sheet do
   cardBackUnion: require('./images/cards/union_back.webp'),

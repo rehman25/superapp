@@ -23,7 +23,7 @@
 // Styled in the app's own tokens (white cards, navy, primary blue), structure from the old layouts.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import QRCode from 'react-native-qrcode-svg';
@@ -42,9 +42,12 @@ import { AdditionalProcessingPush, answerPayment, clearPan, CustomerQr, generate
 import { openUpiSocket, SocketState } from '../../services/upiSocket';
 import * as hce from '../../services/hce';
 import PaymentReceipt, { orNA, receiptDate, receiptTime } from '../../components/PaymentReceipt';
+import { awardXp } from '../../services/loyalty';
 import { allowedCards } from '../../services/superapp';
 import type { CardSummary } from '../../api/types';
 import type { AppStackParamList } from '../../navigation/types';
+import * as bio from '../../services/biometric';
+import { useT } from '../../i18n';
 
 /** ISO numeric → letters for the receipt (840 → USD); letters pass through. */
 function currencyCode(v?: string): string {
@@ -81,6 +84,36 @@ export default function SamilgoPayScreen({ navigation, route }: Props) {
     card: null,
   });
   const [nfcBusy, setNfcBusy] = useState<string | null>(null);
+  const t = useT();
+  // "Verify to pay": a fingerprint / screen-lock check arms the HCE cardholder-verified window (5 min, native
+  // Hce.CDCVM_WINDOW_MS); a tap inside it tells the terminal the cardholder was verified, like the old app did
+  const VERIFY_MS = 5 * 60 * 1000;
+  const [verifiedAt, setVerifiedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const verifiedLeft = verifiedAt ? Math.max(0, verifiedAt + VERIFY_MS - now) : 0;
+  useEffect(() => {
+    if (!verifiedAt) return;
+    const h = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(h);
+  }, [verifiedAt]);
+  useEffect(() => {
+    if (verifiedAt && verifiedLeft === 0) setVerifiedAt(null);
+  }, [verifiedAt, verifiedLeft]);
+  const verifyToPay = async () => {
+    const st = await bio.status();
+    if (!st.deviceLock) {
+      showAlert(t('Verify to pay'), t('Set a fingerprint or a screen lock on your phone first, so only you can approve taps.'));
+      return;
+    }
+    try {
+      await bio.verifyUser(t('Verify to pay'), t('Then hold your phone near the card terminal'));
+      await hce.setCardholderVerified(true);
+      setNow(Date.now());
+      setVerifiedAt(Date.now());
+    } catch (e: any) {
+      if (e?.code !== 'CANCELLED') showAlert(t('Verify to pay'), e?.message || t('Verification failed.'));
+    }
+  };
   // old: the NFC tab pays with the card the HCE default token belongs to, else the API default card
   const card = tab === 'nfc' && nfc.card ? nfc.card : homeCard;
 
@@ -201,6 +234,15 @@ export default function SamilgoPayScreen({ navigation, route }: Props) {
     try {
       const out = await answerPayment(p, accept);
       setReceipt({ ...out, push: p });
+      if (accept && out.approved) {
+        awardXp({
+          transactionId: out.msgId || out.trxInfo?.retrievalReferenceNumber || out.timeStamp,
+          amount: p.txn_amount,
+          currency: /^[A-Z]{3}$/.test(String(p.txn_currency || '')) ? p.txn_currency : 'USD',
+          paymentType: 'card_payment',
+          merchantName: p.merchant_name,
+        });
+      }
     } catch (e: any) {
       setReceipt({ approved: false, responseMsg: e?.message || 'Payment could not be confirmed.', push: p });
     } finally {
@@ -303,11 +345,33 @@ export default function SamilgoPayScreen({ navigation, route }: Props) {
                   <Text style={styles.sub}>{nfc.status.error || 'Tap to pay could not start on this phone.'}</Text>
                 ) : nfc.token ? (
                   <>
-                    <Text style={styles.sub}>
-                      Hold your phone near the card terminal.{'\n'}
-                      {nfc.token.maskedRealPan || ''}
-                      {nfc.token.luks ? ` · ${nfc.token.luks} taps left` : ''}
-                    </Text>
+                    {verifiedLeft > 0 ? (
+                      <>
+                        <View style={styles.verified}>
+                          <Icon name="check" size={14} color={colors.success} strokeWidth={2.4} />
+                          <Text style={styles.verifiedText}>
+                            {t('Verified')} · {Math.floor(verifiedLeft / 60000)}:{String(Math.floor((verifiedLeft % 60000) / 1000)).padStart(2, '0')}
+                          </Text>
+                        </View>
+                        <Text style={styles.sub}>
+                          {t('Hold your phone near the card terminal.')}{'\n'}
+                          {nfc.token.maskedRealPan || ''}
+                          {nfc.token.luks ? ` · ${t('{n} taps left', { n: nfc.token.luks })}` : ''}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.sub}>
+                          {t('Verify it is you, then hold your phone near the card terminal.')}{'\n'}
+                          {nfc.token.maskedRealPan || ''}
+                          {nfc.token.luks ? ` · ${t('{n} taps left', { n: nfc.token.luks })}` : ''}
+                        </Text>
+                        <TouchableOpacity style={[styles.retry, styles.verifyBtn]} onPress={verifyToPay} accessibilityRole="button">
+                          <Icon name="fingerprint" size={18} color="#fff" strokeWidth={1.9} />
+                          <Text style={styles.retryText}>{t('Verify to pay')}</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
                     {!nfc.status.defaultPaymentApp ? (
                       <>
                         <Text style={styles.err}>SuperApp is not your default tap-to-pay app, so the terminal cannot read this card.</Text>
@@ -390,11 +454,7 @@ export default function SamilgoPayScreen({ navigation, route }: Props) {
           ['Amount', amount2(receipt?.trxInfo?.trxAmt || receipt?.push.txn_amount)],
         ]}
         cardMask={card?.mask_card_num || ''}
-        onShare={() =>
-          Share.share({
-            message: `${receipt?.approved ? 'Paid' : 'Payment failed'} · ${receipt?.push.merchant_name} · ${receipt?.push.txn_currency} ${receipt?.push.txn_amount}${receipt?.timeStamp ? ` · Ref ${receipt.timeStamp}` : ''}`,
-          }).catch(() => {})
-        }
+        shareText={`${receipt?.approved ? 'Paid' : 'Payment failed'} · ${receipt?.push.merchant_name} · ${receipt?.push.txn_currency} ${receipt?.push.txn_amount}${receipt?.timeStamp ? ` · Ref ${receipt.timeStamp}` : ''}`}
         onDone={closeReceipt}
       />
     </SafeAreaView>
@@ -423,6 +483,9 @@ const styles = StyleSheet.create({
   err: { fontSize: 13, color: colors.error, textAlign: 'center', marginTop: spacing.s, lineHeight: 18 },
   retry: { marginTop: spacing.base, paddingHorizontal: 20, height: 40, borderRadius: 20, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   retryText: { color: '#fff', fontWeight: '700' },
+  verifyBtn: { flexDirection: 'row', gap: spacing.s },
+  verified: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.s, backgroundColor: '#E7F7EF', borderRadius: radii.chip, paddingHorizontal: spacing.m, paddingVertical: 4 },
+  verifiedText: { color: colors.success, fontSize: 12.5, fontWeight: '800' },
   nfc: { alignItems: 'center', marginTop: spacing.xl, paddingTop: spacing.base, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle },
   nfcSpin: { marginTop: spacing.s },
   nfcText: { fontSize: 14, fontWeight: '800', color: NAVY, marginTop: spacing.xs },

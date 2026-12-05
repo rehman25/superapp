@@ -747,8 +747,12 @@ export const portal = {
     coupons: () => baas.get<OfferList>('/api/v1/marketing/coupons'),
     offers: () => baas.get<OfferList>('/api/v1/marketing/offers'),
     loyalty: () => baas.get<any>('/api/v1/marketing/loyalty').then(d => d?.loyalty ?? d),
+    /** the customer's own loyalty: Moe's GET /loyalty/balance (Nov 2026), else the older per-user marketing route */
     userLoyalty: (userId: string) =>
-      baas.get<any>(`/api/v1/marketing/loyalty/user/${userId}`).then(d => (d?.loyalty ?? d) as Loyalty),
+      baas
+        .get<any>('/api/v1/loyalty/balance')
+        .then(d => (d?.loyalty ?? d) as Loyalty)
+        .catch(() => baas.get<any>(`/api/v1/marketing/loyalty/user/${userId}`).then(d => (d?.loyalty ?? d) as Loyalty)),
     activateOffer: (id: string) => baas.post<any>(`/api/v1/marketing/offers/${id}/activate`, {}),
     /** the portal's Offers tab management (New offer · Pause · Delete) */
     createOffer: (body: {

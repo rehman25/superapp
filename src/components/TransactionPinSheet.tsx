@@ -15,7 +15,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Icon from './Icon';
 import OtpBoxes from './OtpBoxes';
-import { showToast } from './AppModal';
+import { showAlert, showToast } from './AppModal';
 import { colors, radii, spacing } from '../theme';
 import { clearPan, setCardPin, setDefaultCard } from '../services/cards';
 import type { CardSummary, CustomerProfile } from '../api/types';
@@ -69,7 +69,8 @@ export default function TransactionPinSheet({ visible, profile, card, makeDefaul
       onDone();
     } catch (e: any) {
       setBusy(null);
-      showToast(e?.message || 'Transaction PIN setup failed');
+      // a dialog, not a toast: the switch's words must stay on screen (and be screenshot-able)
+      showAlert('Card not activated', e?.message || 'Transaction PIN setup failed');
     }
   };
 

@@ -9,9 +9,7 @@
 // merchant's currency is not 840 · Tip (when one was added) · Amount. "Payment Successful" only for `ok`.
 
 import React from 'react';
-import { Share } from 'react-native';
 import PaymentReceipt, { orNA, ReceiptRow, receiptDate, receiptTime } from './PaymentReceipt';
-import { showToast } from './AppModal';
 import type { MerchantPayResult } from '../services/merchantPay';
 
 function when(r: MerchantPayResult): { no: string; date: string; time: string } {
@@ -62,10 +60,7 @@ export default function MerchantReceipt({ result, merchantName, merchantId, term
     ['Amount', foreign ? `${total} (${tx.trxCurrency})` : total],
   ];
 
-  const share = () =>
-    Share.share({
-      message: `${result.ok ? 'Paid' : 'Payment failed'} · USD ${total} to ${merchantName}${w.no !== 'NA' ? ` · Txn ${w.no}` : ''}`,
-    }).catch(() => showToast('Could not share'));
+  const shareText = `${result.ok ? 'Paid' : 'Payment failed'} · USD ${total} to ${merchantName}${w.no !== 'NA' ? ` · Txn ${w.no}` : ''}`;
 
   return (
     <PaymentReceipt
@@ -75,7 +70,7 @@ export default function MerchantReceipt({ result, merchantName, merchantId, term
       name={merchantName}
       rows={rows}
       cardMask={maskedCard}
-      onShare={share}
+      shareText={shareText}
       onDone={onDone}
     />
   );
