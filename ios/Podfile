@@ -11,6 +11,9 @@ prepare_react_native_project!
 
 # Firebase (push notifications) needs static frameworks.
 $RNFirebaseAsStaticFramework = true
+# react-native-firebase pulls Firebase through Swift Package Manager by default, and SPM + static linkage fails
+# ("SPM + static linkage is not supported", first Codemagic build 2026-12-05) — take Firebase from CocoaPods instead.
+$RNFirebaseDisableSPM = true
 use_frameworks! :linkage => :static
 
 target 'AppoPay' do
